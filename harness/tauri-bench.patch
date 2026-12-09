@@ -1,0 +1,85 @@
+--- a/src/ipc/channel.rs	2026-12-08 00:03:44.991191010 -0300
++++ b/src/ipc/channel.rs	2026-12-08 00:27:54.346134597 -0300
+@@ -33,7 +33,22 @@
+ 
+ /// Maximum size a JSON we should send directly without going through the fetch process
+ // 8192 byte JSON payload runs roughly 2x faster through eval than through fetch on WebView2 v135
+-const MAX_JSON_DIRECT_EXECUTE_THRESHOLD: usize = 8192;
++// Bench patch: runtime-adjustable cut (default 8192, same comparison as upstream).
++static MAX_JSON_DIRECT_EXECUTE_THRESHOLD: AtomicUsize = AtomicUsize::new(8192);
++
++static JSON_DIRECT_PARSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++/// Bench patch: when true, direct invoke responses use `format_raw` (JSON.parse for objects/arrays > 10 KiB).
++#[doc(hidden)]
++pub fn set_json_direct_parse(on: bool) {
++  JSON_DIRECT_PARSE.store(on, Ordering::Relaxed);
++}
++
++/// Bench patch: sets the JSON size from which responses go through the channel fetch.
++#[doc(hidden)]
++pub fn set_json_direct_execute_threshold(bytes: usize) {
++  MAX_JSON_DIRECT_EXECUTE_THRESHOLD.store(bytes, Ordering::Relaxed);
++}
+ // 1024 byte payload runs  roughly 30% faster through eval than through fetch on macOS
+ const MAX_RAW_DIRECT_EXECUTE_THRESHOLD: usize = 1024;
+ 
+@@ -292,7 +307,7 @@
+         match body {
+           // Don't go through the fetch process if the payload is small
+           InvokeResponseBody::Json(json_string)
+-            if json_string.len() < MAX_JSON_DIRECT_EXECUTE_THRESHOLD =>
++            if json_string.len() < MAX_JSON_DIRECT_EXECUTE_THRESHOLD.load(Ordering::Relaxed) =>
+           {
+             webview.eval(format_raw_js(
+               callback_id,
+@@ -414,9 +429,14 @@
+         match body {
+           // Don't go through the fetch process if the payload is small
+           InvokeResponseBody::Json(json_string)
+-            if json_string.len() < MAX_JSON_DIRECT_EXECUTE_THRESHOLD =>
++            if json_string.len() < MAX_JSON_DIRECT_EXECUTE_THRESHOLD.load(Ordering::Relaxed) =>
+           {
+-            webview.eval(format_raw_js(callback_id, json_string))?;
++            // Bench patch: optionally reuse format_raw, which wraps objects/arrays > 10 KiB in JSON.parse('...').
++            if JSON_DIRECT_PARSE.load(Ordering::Relaxed) {
++              webview.eval(super::format_callback::format_raw(super::CallbackFn(callback_id), json_string)?)?;
++            } else {
++              webview.eval(format_raw_js(callback_id, json_string))?;
++            }
+           }
+           InvokeResponseBody::Raw(bytes) if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD => {
+             let bytes_as_json_array = serde_json::to_string(&bytes)?;
+--- a/src/ipc/mod.rs	2026-12-08 00:03:44.994694785 -0300
++++ b/src/ipc/mod.rs	2026-12-08 00:27:54.347089131 -0300
+@@ -36,7 +36,7 @@
+ };
+ #[cfg(feature = "dynamic-acl")]
+ pub use capability_builder::{CapabilityBuilder, RuntimeCapability};
+-pub use channel::{Channel, JavaScriptChannelId};
++pub use channel::{Channel, JavaScriptChannelId, set_json_direct_execute_threshold, set_json_direct_parse};
+ pub use command::{CommandArg, CommandItem, private};
+ 
+ /// A closure that is run every time Tauri receives a message it doesn't explicitly handle.
+--- a/src/ipc/protocol.rs	2026-12-08 00:03:44.993102592 -0300
++++ b/src/ipc/protocol.rs	2026-12-08 00:03:45.017449388 -0300
+@@ -163,8 +163,17 @@
+ 
+       Method::OPTIONS => {
+         let mut r = http::Response::new(Vec::new().into());
+-        r.headers_mut()
+-          .insert(ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("*"));
++        // Bench patch (preflight fix for old WebViews): echo requested names except Authorization.
++        if let Some(names) = request.headers().get(http::header::ACCESS_CONTROL_REQUEST_HEADERS).and_then(|v| v.to_str().ok()) {
++          let allowed = names.split(',').map(str::trim)
++            .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("authorization"))
++            .collect::<Vec<_>>().join(", ");
++          if !allowed.is_empty() {
++            if let Ok(value) = HeaderValue::from_str(&allowed) {
++              r.headers_mut().insert(ACCESS_CONTROL_ALLOW_HEADERS, value);
++            }
++          }
++        }
+ 
+         respond(r);
+       }
