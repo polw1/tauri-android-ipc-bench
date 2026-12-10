@@ -99,12 +99,21 @@ const invoke = (cmd: string, args?: unknown) => window.__TAURI_INTERNALS__.invok
 // inside a timed interval. The first batch truncates the file.
 let pending: string[] = [];
 let started = false;
+// On iOS the native process outlives WKWebView renderer restarts. Commit only
+// complete cells, including their seed and sample counts, with their log lines.
+let blocks = 0;
+let committed = 0;
+let finished = false;
+function skipCommittedBlock() {
+  return ++blocks <= committed;
+}
 const log = (tag: string, data: unknown) => { pending.push(tag + ' ' + JSON.stringify(data)); };
 async function flush() {
   if (!pending.length) return;
   const lines = pending.join('\n') + '\n';
   pending = [];
-  await invoke('bench_log', {lines, start: !started});
+  const checkpoint = build?.os === 'ios' ? {blocks, seed, samples, finished} : undefined;
+  await invoke('bench_log', {lines, start: !started, checkpoint});
   started = true;
 }
 
@@ -277,6 +286,7 @@ async function latency() {
     for (const shape of cfg.shapes) for (const n of cfg.sizes) cases.push({shape, n});
     if (round % 2 === 0) cases.reverse();
     for (const {shape, n} of cases) {
+      if (skipCommittedBlock()) continue;
       status.textContent = `round ${round} · ${shape} · ${n} B`;
       const times = byRoute<number>();
       const first: string[] = [];
@@ -292,7 +302,9 @@ async function latency() {
         if (i >= 0) first.push(order[0]);
       }
       log('LAT', {round, shape, n, times, first});
+      if (build.os === 'ios') await flush();
     }
+    if (skipCommittedBlock()) continue;
     log('ROUND_DONE', {round, samples});
     await flush();
   }
@@ -315,6 +327,7 @@ async function uiCost() {
   try {
     for (const shape of cfg.shapes) {
       for (const n of [16384, 65536, 262144, 1048576]) {
+        if (skipCommittedBlock()) continue;
         const rows = byRoute<{ms: number, mainUs: number, rafMs: number}>();
         for (let i = -2; i < 15; i++) {
           for (const route of rotate(cfg.routes, i + 2)) {
@@ -345,7 +358,10 @@ async function uiCost() {
     running = false;
   }
   idle.sort((a, b) => a - b);
-  log('UI_IDLE', {frameMs: round3(idle[idle.length >> 1] ?? 0)});
+  if (!skipCommittedBlock()) {
+    log('UI_IDLE', {frameMs: round3(idle[idle.length >> 1] ?? 0)});
+    if (build.os === 'ios') await flush();
+  }
 }
 
 // Per-call blocking: JS long tasks (>= 50 ms), longest JS main-thread task measured with a MessageChannel
@@ -486,7 +502,7 @@ async function longTasks() {
             longTaskMaxMs: round3(hits.reduce((m, t) => Math.max(m, t.end - t.start), 0))};
   });
   for (let k = 0; k < rows.length; k += 40) log('LT', {rows: rows.slice(k, k + 40)});
-  await flush();
+  if (build.os !== 'ios') await flush();
   stage?.remove();
   log('LT_IDLE', {frameMs: round3(frameMs), jsMaxMs: idleGaps, longtaskSupported, longTasksTotal: tasks.length,
                  cssAnimation: cfg.ltAnim, animMoving});
@@ -495,6 +511,7 @@ async function longTasks() {
 // Spaced calls: Chromium's preflight cache expires after 5 s without Access-Control-Max-Age.
 async function sparse() {
   for (const n of [16384, 65536]) {
+    if (skipCommittedBlock()) continue;
     const times: Record<string, number[]> = {direct: [], fetch: []};
     for (let i = 0; i < 6; i++) {
       for (const route of rotate(['direct', 'fetch'] as Route[], i)) {
@@ -525,19 +542,41 @@ async function main() {
   cfg = readConfig();
   const profile = {...build};
   delete profile.args;
-  log('ENV', {...env, build: profile, run: env.run ?? null, userAgent: navigator.userAgent, cfg, aclRetries: retries});
-  await flush();
+  const resume = profile.checkpoint;
+  delete profile.checkpoint;
+  if (resume) {
+    if (resume.finished) { status.textContent = 'done'; return; }
+    started = true;
+    committed = resume.blocks;
+    samples = resume.samples;
+    seed = resume.seed;
+    await invoke('set_parse', {on: false});
+    log('WEBVIEW_RESUME', {committed, samples, nextSeed: seed});
+    // Append the marker without changing the last completed checkpoint.
+    blocks = committed;
+    await flush();
+    blocks = 0;
+  } else {
+    log('ENV', {...env, build: profile, run: env.run ?? null, userAgent: navigator.userAgent, cfg, aclRetries: retries});
+    await flush();
+  }
   if (cfg.mode === 'invoke' && build.os !== 'android') {
     fail(`mode=invoke: on ${build.os} invoke responses do not go through the JSON cut; use mode=channel`);
   }
-  await routeCheck();
-  log('ROUTES_OK', {});
-  await flush();
+  if (!skipCommittedBlock()) {
+    await routeCheck();
+    log('ROUTES_OK', {});
+    await flush();
+  }
   if (cfg.rounds > 0) await latency();
   if (cfg.ui) await uiCost();
   if (cfg.sparse) await sparse();
-  if (cfg.lt) await longTasks();
+  if (cfg.lt && !skipCommittedBlock()) {
+    await longTasks();
+    if (build.os === 'ios') await flush();
+  }
   await prepare('fetch');
+  finished = true;
   log('DONE', {calls: seed - 1, samples, run: env.run ?? null});
   await flush();
   status.textContent = 'done';

@@ -36,6 +36,7 @@ import signal
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.request
 import uuid
@@ -410,8 +411,21 @@ def cmd_build(args):
             command += ["--export-method", "debugging"]
         if debug:
             command.append("--debug")
+        # The CLI's Xcode Rust build phase filters process environment variables.
+        # Cargo still reads project configuration from the generated workspace.
+        cargo_config = build / "src-tauri/.cargo/config.toml"
+        cargo_config.parent.mkdir(exist_ok=True)
+        config = ("[env]\n" + "".join(f'{key} = {{ value = "{env[key]}", force = true }}\n'
+                                       for key in ("CUTSWEEP_VARIANT", "CUTSWEEP_BUILD_ID")))
+        if variant == "debug-opt":
+            config += "\n[profile.dev]\nopt-level = 3\ndebug-assertions = false\noverflow-checks = false\n"
         before = time.time()
-        sh(command, cwd=build, env=env)
+        with cargo_config.open("x", encoding="utf-8") as f:
+            f.write(config)
+        try:
+            sh(command, cwd=build, env=env)
+        finally:
+            cargo_config.unlink()
         pattern = "*.ipa" if target == "aarch64" else "*.app"
         candidates = [p for p in gen.rglob(pattern) if p.stat().st_mtime >= before - 1 and "Intermediates" not in str(p)]
         if not candidates:
@@ -493,6 +507,14 @@ def verify(text, build_record, run_id=None):
         problems.append("DONE belongs to another run")
     cfg = env.get("cfg", {})
     lat = [r for t, r in records if t == "LAT"]
+    if not {"rounds", "shapes", "sizes", "routes", "iters"} <= cfg.keys():
+        return problems + ["missing latency configuration"]
+    cells = product(range(1, cfg["rounds"] + 1), cfg["shapes"], cfg["sizes"])
+    if Counter((r["round"], r["shape"], r["n"]) for r in lat) != Counter(cells):
+        problems.append("missing or duplicate latency cells")
+    if any(set(r["times"]) != set(cfg["routes"]) or any(len(v) != cfg["iters"] for v in r["times"].values())
+           for r in lat):
+        problems.append("incomplete per-route latency samples")
     counted = sum(len(v) for r in lat for v in r["times"].values())
     want = cfg.get("rounds", 0) * len(cfg.get("shapes", [])) * len(cfg.get("sizes", [])) * len(cfg.get("routes", [])) * cfg.get("iters", 0)
     if not (counted == done[-1].get("samples") == want):
@@ -730,18 +752,33 @@ def run_ios(args, build_record, artifact, extras, header):
     if not device:
         sys.exit("--device UDID (xcrun devicectl list devices) or --simulator NAME")
     devctl = ["xcrun", "devicectl"]
-    header["device"] = {"device": device}
-    sh(devctl + ["device", "uninstall", "app", "--device", device, PACKAGE], check=False)
-    sh(devctl + ["device", "install", "app", "--device", device, artifact])
+    details = json.loads(out(devctl + ["device", "info", "details", "--device", device, "--quiet",
+                                       "--json-output", "-"]))["result"]
+    header["device"] = {"model": details["hardwareProperties"]["marketingName"],
+                        "os_version": details["deviceProperties"]["osVersionNumber"]}
+    # Install in place to retain device trust between phases.
+    # devicectl installs the signed .app inside the exported IPA.
+    with tempfile.TemporaryDirectory() as extracted:
+        sh(["ditto", "-x", "-k", artifact, extracted])
+        apps = list((Path(extracted) / "Payload").glob("*.app"))
+        if len(apps) != 1:
+            sys.exit(f"expected one app in {artifact}, found {len(apps)}")
+        sh(devctl + ["device", "install", "app", "--device", device, apps[0]])
 
     def read():
         tmp.unlink(missing_ok=True)
         subprocess.run(devctl + ["device", "copy", "from", "--device", device, "--domain-type", "appDataContainer",
                                  "--domain-identifier", PACKAGE, "--source", IOS_LOG, "--destination", str(tmp)],
                        capture_output=True, text=True)
-        return tmp.read_text(encoding="utf-8") if tmp.exists() else ""
+        if not tmp.exists():
+            return ""
+        content = tmp.read_text(encoding="utf-8")
+        first = content.partition("\n")[0]
+        if first.startswith("ENV ") and json.loads(first[4:]).get("run") == extras["run"]:
+            return content
+        return ""
 
-    # A fresh install has no log; the app truncates it on its first batch, and the run id is checked.
+    # Ignore the previous log until the first flush of the new launch.
     sh(devctl + ["device", "process", "launch", "--device", device, "--terminate-existing", PACKAGE, *launch_args])
     try:
         return poll(read, args.timeout)

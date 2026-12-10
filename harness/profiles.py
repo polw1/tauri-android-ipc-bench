@@ -105,7 +105,7 @@ def main():
                     continue
                 won = row["direct<fetch"]
                 cells.append(f"{fmt(row['direct'])} / {fmt(row['fetch'])} · {row['fetch-direct']:+.2f} · {won}/{row['rounds']}")
-                winners.append("eval" if won * 2 > row["rounds"] else "fetch" if won * 2 < row["rounds"] else "tie")
+                winners.append("eval" if won * 2 > row["rounds"] else "fetch" if row["fetch<direct"] * 2 > row["rounds"] else "no majority")
                 rows_csv.append({"environment": env, "platform": platform, "webview": " ".join(webviews), "mode": mode,
                                  "variant": v, "shape": shape, "bytes": n, **row})
             changed = len(set(winners)) > 1

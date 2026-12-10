@@ -1,0 +1,11 @@
+environment,platform,webview,mode,variant,shape,bytes,rounds,direct,direct<fetch,direct_p95,fetch,fetch-direct,fetch<direct,fetch_p95
+mac-m1-compare,macos,20621.3.11.11.3,channel,release,rows,32768,3,1.0,0,1,1.0,0.0,0,1
+mac-m1-compare,macos,20621.3.11.11.3,channel,release,rows,49152,3,2.0,0,2,1.0,-1.0,3,1
+mac-m1-compare,macos,20621.3.11.11.3,channel,release,rows,57344,3,2.0,0,2,1.0,-1.0,3,1
+mac-m1-compare,macos,20621.3.11.11.3,channel,release,rows,65535,3,2.0,0,2,1.0,-1.0,3,1
+mac-m1-compare,macos,20621.3.11.11.3,channel,release,rows,65536,3,2.0,0,2,1.0,-1.0,3,1
+mac-m1-compare,macos,20621.3.11.11.3,channel,release,str,32768,3,0.0,1,1,0.0,0.0,0,1
+mac-m1-compare,macos,20621.3.11.11.3,channel,release,str,49152,3,0.0,3,1,1.0,0.0,0,1
+mac-m1-compare,macos,20621.3.11.11.3,channel,release,str,57344,3,0.0,3,1,1.0,0.0,0,1
+mac-m1-compare,macos,20621.3.11.11.3,channel,release,str,65535,3,0.0,3,1,1.0,0.0,0,1
+mac-m1-compare,macos,20621.3.11.11.3,channel,release,str,65536,3,0.0,3,1,1.0,0.0,0,1

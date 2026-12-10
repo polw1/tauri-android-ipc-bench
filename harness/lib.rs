@@ -127,6 +127,7 @@ fn payload_channel_raw(shape: String, n: usize, seed: u32, channel: Channel<Resp
 struct Bench {
     args: BTreeMap<String, String>,
     log: Mutex<Option<PathBuf>>,
+    checkpoint: Mutex<Option<Value>>,
 }
 
 fn log_path(app: &AppHandle, bench: &Bench) -> Result<PathBuf, String> {
@@ -180,6 +181,7 @@ async fn bench_config(app: AppHandle, webview: Webview, bench: tauri::State<'_, 
     let log = log_path(&app, &bench)?;
     Ok(json!({
         "args": bench.args,
+        "checkpoint": *bench.checkpoint.lock().unwrap(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "variant": env!("CUTSWEEP_VARIANT"),
@@ -199,7 +201,7 @@ async fn bench_config(app: AppHandle, webview: Webview, bench: tauri::State<'_, 
 
 /// Appends a batch of log lines. `start` truncates the file (first batch of a run).
 #[tauri::command]
-async fn bench_log(app: AppHandle, bench: tauri::State<'_, Bench>, lines: String, start: bool) -> Result<(), String> {
+async fn bench_log(app: AppHandle, bench: tauri::State<'_, Bench>, lines: String, start: bool, checkpoint: Option<Value>) -> Result<(), String> {
     let path = log_path(&app, &bench)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -212,7 +214,9 @@ async fn bench_log(app: AppHandle, bench: tauri::State<'_, Bench>, lines: String
         .open(&path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     file.write_all(lines.as_bytes()).map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())
+    file.sync_all().map_err(|e| e.to_string())?;
+    *bench.checkpoint.lock().unwrap() = checkpoint;
+    Ok(())
 }
 
 /// Desktop runs end the process when the benchmark finishes (`exit=1`).
@@ -228,7 +232,7 @@ pub fn run() {
         .filter_map(|arg| arg.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
         .collect();
     tauri::Builder::default()
-        .manage(Bench { args, log: Mutex::new(None) })
+        .manage(Bench { args, log: Mutex::new(None), checkpoint: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             set_cut,
             set_parse,

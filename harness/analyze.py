@@ -63,6 +63,8 @@ def latency_table(data):
         for other in [r for r in routes if r != "direct"]:
             row[f"{other}-direct"] = median(median(o - d for o, d in zip(r["times"][other], r["times"]["direct"])) for r in recs)
             row[f"direct<{other}"] = sum(1 for r in recs if median(r["times"]["direct"]) < median(r["times"][other]))
+        if "fetch" in routes and "direct" in routes:
+            row["fetch<direct"] = sum(median(r["times"]["fetch"]) < median(r["times"]["direct"]) for r in recs)
         if "parse" in routes:
             row["fetch-parse"] = median(median(f - p for p, f in zip(r["times"]["parse"], r["times"]["fetch"])) for r in recs)
             row["parse<fetch"] = sum(1 for r in recs if median(r["times"]["parse"]) < median(r["times"]["fetch"]))
@@ -75,6 +77,8 @@ def fmt(value, digits=2):
 
 
 def size_label(n):
+    if n % 1024:
+        return f"{n:,} B"
     return f"{n // 1024} KiB" if n < 1 << 20 else f"{n >> 20} MiB"
 
 
@@ -112,11 +116,16 @@ def main():
             if not p.name.startswith(".") and not p.name.endswith(".rejected.log")}
     labels = sorted(logs, key=lambda l: (ORDER.index(l.split("-")[0]) if l.split("-")[0] in ORDER else 99, l))
     tables = {label: latency_table(logs[label]) for label in labels}
-    windows = bool(labels) and all(d["device"].get("platform") == "windows" for d in logs.values())
+    platforms = {d["device"].get("platform") for d in logs.values()}
+    profile_study = platforms in ({"windows"}, {"macos"}, {"ios"})
+    platform, renderer = ("macOS", "WKWebView") if platforms == {"macos"} else ("Windows", "WebView2")
+
+    if platforms == {"ios"}:
+        platform, renderer = "iOS", "WKWebView"
 
     print("## Environments\n")
-    if windows:
-        print("| Log | Windows host | Architecture | Profile | WebView2 | End | Latency rounds |")
+    if profile_study:
+        print(f"| Log | {platform} host | Architecture | Profile | {renderer} | End | Latency rounds |")
         print("|---|---|---|---|---|---|---:|")
     else:
         print("| Log | Model | API | WebView | End | Latency rounds | Thermal before → after |")
@@ -125,8 +134,11 @@ def main():
         d = logs[label]
         dev = d.get("device", {})
         rounds = max((r["round"] for r in d["lat"]), default=0)
-        if windows:
-            print(f'| {label} | {dev["device"]["host"]} | {d["env"]["build"]["arch"]} | {dev["variant"]} | '
+        if profile_study:
+            device = dev["device"]
+            host = device.get("host") or device.get("simulator") or " ".join(
+                str(device[k]) for k in ("model", "os_version") if k in device) or "iOS device"
+            print(f'| {label} | {host} | {d["env"]["build"]["arch"]} | {dev["variant"]} | '
                   f'{webview(logs, label)} | {d.get("end")} | {rounds} |')
             continue
         thermal = f'{dev.get("thermal")} → {dev.get("after", {}).get("thermal")}'
@@ -152,7 +164,7 @@ def main():
                 rows_csv.append({"environment": label, "webview": webview(logs, label), "shape": shape, "bytes": n, **row})
 
         if logs[label]["ui"]:
-            title = "WebView2 frames" if windows else "Android UI thread and frames"
+            title = f"{renderer} frames" if profile_study else "Android UI thread and frames"
             print(f"\n### {title} (median / max) · idle frame {fmt(logs[label].get('idle', 0), 1)} ms\n")
             print("| Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |")
             print("|---|---|---|---:|---:|---:|")
@@ -161,7 +173,7 @@ def main():
                     ms = [s["ms"] for s in samples]
                     main_ms = [s["mainUs"] / 1000 for s in samples]
                     raf = [s["rafMs"] for s in samples]
-                    native = "N/A" if windows else f'{fmt(median(main_ms))} / {fmt(max(main_ms))}'
+                    native = "N/A" if profile_study else f'{fmt(median(main_ms))} / {fmt(max(main_ms))}'
                     print(f'| {rec["shape"]} | {size_label(rec["n"])} | {route} | {fmt(median(ms))} | '
                           f'{native} | {fmt(median(raf))} / {fmt(max(raf))} |')
 
@@ -184,12 +196,12 @@ def main():
         def anim(label):
             return "yes" if logs[label].get("lt_idle", {}).get("cssAnimation") else "no"
 
-        if windows:
-            print("\n## WebView2 per-call blocking at 32 and 64 KiB\n")
-            print("Android Looper timing is unavailable on Windows. The frame and JS measurements cover the WebView renderer.\n")
+        if profile_study:
+            print(f"\n## {renderer} per-call blocking at 32 and 64 KiB\n")
+            print(f"Android Looper timing is unavailable on {platform}. The frame and JS measurements cover the WebView renderer.\n")
         else:
             print("\n## Per-call blocking at 32 and 64 KiB: long tasks, JS thread, frames and Android UI thread\n")
-        metrics = "and dropped frames (rAF)" if windows else "dropped frames (rAF) and longest Android main Looper message"
+        metrics = "and dropped frames (rAF)" if profile_study else "dropped frames (rAF) and longest Android main Looper message"
         print("Per call: largest gap between MessageChannel ticks on the JS thread, JS long tasks "
               f"(PerformanceObserver, >= 50 ms), {metrics}. "
               "With the CSS animation, 12 elements animate `left` and `background-color` on the main thread during the calls.\n")
@@ -204,7 +216,10 @@ def main():
             for key in ("longTasks", "dropped"):
                 for route in ("direct", "fetch"):
                     sel = [r for r in rows if r["route"] == route]
-                    cells.append(f"{sum(1 for r in sel if r[key])}/{len(sel)}")
+                    if key == "longTasks" and not logs[label]["lt_idle"].get("longtaskSupported", True):
+                        cells.append("N/A")
+                    else:
+                        cells.append(f"{sum(1 for r in sel if r[key])}/{len(sel)}")
             js = []
             for route in ("direct", "fetch"):
                 sel = [r["jsMaxMs"] for r in rows if r["route"] == route and r["shape"] == "rows" and r["n"] == 65536]
@@ -227,17 +242,18 @@ def main():
                             continue
                         js = [r["jsMaxMs"] for r in sel]
                         main_ms = [r["mainUs"] / 1000 for r in sel]
-                        lt = sum(1 for r in sel if r["longTasks"])
+                        lt = (f"{sum(1 for r in sel if r['longTasks'])}/{len(sel)}"
+                              if logs[label]["lt_idle"].get("longtaskSupported", True) else "N/A")
                         dr = sum(1 for r in sel if r["dropped"])
-                        native = "N/A" if windows else f"{fmt(median(main_ms))} / {fmt(q(main_ms, .95))} / {fmt(max(main_ms))}"
+                        native = "N/A" if profile_study else f"{fmt(median(main_ms))} / {fmt(q(main_ms, .95))} / {fmt(max(main_ms))}"
                         print(f"| {label} | {webview(logs, label)} | {anim(label)} | {idle_cell} | {shape} | {size_label(n)} | {route} | "
-                              f"{fmt(median(js))} / {fmt(q(js, .95))} / {fmt(max(js))} | {lt}/{len(sel)} | {dr}/{len(sel)} | "
+                              f"{fmt(median(js))} / {fmt(q(js, .95))} / {fmt(max(js))} | {lt} | {dr}/{len(sel)} | "
                               f"{native} |")
 
     sparse_labels = [l for l in labels if logs[l]["sparse"]]
     if sparse_labels:
         print("\n## Calls spaced 6.5 s apart (`str`, median of 6 calls)\n")
-        if not windows:
+        if not profile_study:
             print("The CORS preflight of the channel fetch is cached for 5 s, so spaced calls pay it again.\n")
         print("| Log | WebView | Size | direct | spaced fetch | back-to-back fetch | extra cost of spaced fetch |")
         print("|---|---|---|---:|---:|---:|---:|")
@@ -248,10 +264,10 @@ def main():
                 print(f'| {label} | {webview(logs, label)} | {size_label(rec["n"])} | {fmt(median(rec["times"]["direct"]))} | '
                       f'{fmt(f)} | {fmt(seq)} | {fmt(f - seq)} |')
 
-    print("\n## Candidate cuts by build\n" if windows else "\n## Candidate cuts over every environment\n")
+    print("\n## Candidate cuts by build\n" if profile_study else "\n## Candidate cuts over every environment\n")
     print("A case is one environment × shape × measured size where `8,192 ≤ n < cut` in bytes. "
           "Gain is the median of the per-round medians of the paired differences (fetch − route).")
-    if windows:
+    if profile_study:
         for label in main_labels:
             print(f"\n## Candidate cuts · {label}")
             for route in ("direct", "parse"):

@@ -8,6 +8,8 @@ This project measures when Tauri should deliver a Rust-to-JavaScript JSON payloa
 |---|---|---|
 | [Android](raw/android/README.md) | `invoke` responses on two phones and six emulators, WebView 61–158. The study recorded 132,432 measured calls. | **64 KiB**. Across the 96 cases below the proposed cut, direct delivery saved a median 2.70 ms. At a 128 KiB cut, some record arrays were already faster through fetch. |
 | [Windows](raw/windows/README.md) | `Channel::send` on one Windows 11 machine with a Ryzen 7 4800H and WebView2 158. The full `debug-opt` and `release` study recorded 29,808 measured calls. | **The standard Cargo release build favored a 64 KiB cutoff on this machine.** With Cargo’s default release settings, direct delivery won all 12 cases below the cut, with a median gain of 2.12 ms. The default debug build favored a more conservative 32 KiB cut. |
+| [macOS](raw/macos/README.md) | `Channel::send` on Apple M1, macOS 15.7.4 and WKWebView. The 13 Windows-matched runs recorded 71,592 timed calls. | **10 KiB on this Mac.** At 10,239 bytes direct delivery won 4/5 rounds on records and 5/5 on strings in both optimized builds. A 64 KiB cut slowed 48 KiB records by about 1 ms in release. |
+| [iOS](raw/ios/README.md) | `Channel::send` on a physical iPhone 15 Pro Max running iOS 26.6.1. The 13 Windows-matched runs recorded 71,592 timed calls. | **10 KiB on this iPhone.** At 10,239 bytes, direct delivery won all five rounds for records and strings in both optimized profiles. At 48 KiB, direct delivery cost 0.80 ms per record-array call in batched release measurements. |
 
 ## What the tests showed
 

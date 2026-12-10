@@ -82,6 +82,8 @@ python3 cutsweep.py setup --platform macos
 python3 cutsweep.py matrix --platform macos --build --label mac-<machine>
 ```
 
+The [macOS study](../raw/macos/README.md) includes the Windows-matched single-call schedule and a batched latency sweep for the 1 ms WKWebView timer.
+
 On desktop, the binary runs with `log=<file> exit=1` plus the benchmark settings, and it quits by itself at the end. **Keep the window visible and in front** during the run: occluded or minimized windows can throttle timers.
 
 ### iOS (WKWebView, separate from macOS)
@@ -95,7 +97,7 @@ python3 cutsweep.py matrix --platform ios --build --device <UDID> --label iphone
 python3 cutsweep.py matrix --platform ios --ios-target aarch64-sim --build --simulator "iPhone 16" --label ios-sim
 ```
 
-Launch settings go to the app as `key=value` process arguments (`devicectl device process launch … key=value`). The log is copied from the app's data container (`Documents/cutsweep/cutsweep.log`) with `xcrun devicectl device copy from`. Keep the device unlocked with the app in front.
+Launch settings go to the app as `key=value` process arguments (`devicectl device process launch … key=value`). The log is copied from the app's data container (`Documents/cutsweep/cutsweep.log`) with `xcrun devicectl device copy from`. Keep the device unlocked with the app in front. The [iPhone study](../raw/ios/README.md) includes the full schedule and single-call and batched results. On iOS, the native app saves completed cells between timed intervals. A WebKit renderer restart is recorded as `WEBVIEW_RESUME`; the next renderer repeats the interrupted cell from warm-up.
 
 ### Linux (WebKitGTK)
 
@@ -123,7 +125,7 @@ Use `--phases full,lt,ltanim` to reproduce the complete Android test schedule. T
 - the rows where the variant changes the faster route;
 - a 64 KiB cut summary per environment and variant: the worst paired gain below 64 KiB, the cases without a majority of eval wins, and the sizes ≥ 64 KiB where eval still wins.
 
-`analyze.py` generates the detailed Android and Windows study tables, including the UI and spaced-call results. Give it the directory of study logs, such as `../raw/android` or `../raw/windows/full`.
+`analyze.py` generates the detailed Android, Windows, macOS and iOS study tables, including the UI and spaced-call results. Give it the directory of study logs, such as `../raw/android` or `../raw/windows/full`.
 
 ## Files
 
