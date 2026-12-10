@@ -20,7 +20,7 @@ def q(values, p):
 
 def load(path):
     data = {"lat": [], "ui": [], "sparse": [], "routes": [], "lt": []}
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         tag, _, body = line.partition(" ")
         if not body.startswith("{"):
             continue
@@ -79,7 +79,8 @@ def size_label(n):
 
 
 def webview(logs, label):
-    return logs[label].get("env", {}).get("webview", "").split(" ")[-1]
+    env = logs[label].get("env", {})
+    return env.get("build", {}).get("webview_version") or env.get("webview", "").split(" ")[-1]
 
 
 def cross_cuts(tables, route):
@@ -107,17 +108,27 @@ def main():
     parser.add_argument("dir")
     parser.add_argument("--csv")
     args = parser.parse_args()
-    logs = {p.stem: load(p) for p in Path(args.dir).glob("*.log")}
+    logs = {p.stem: load(p) for p in Path(args.dir).glob("*.log")
+            if not p.name.startswith(".") and not p.name.endswith(".rejected.log")}
     labels = sorted(logs, key=lambda l: (ORDER.index(l.split("-")[0]) if l.split("-")[0] in ORDER else 99, l))
     tables = {label: latency_table(logs[label]) for label in labels}
+    windows = bool(labels) and all(d["device"].get("platform") == "windows" for d in logs.values())
 
     print("## Environments\n")
-    print("| Log | Model | API | WebView | End | Latency rounds | Thermal before → after |")
-    print("|---|---|---:|---|---|---:|---|")
+    if windows:
+        print("| Log | Windows host | Architecture | Profile | WebView2 | End | Latency rounds |")
+        print("|---|---|---|---|---|---|---:|")
+    else:
+        print("| Log | Model | API | WebView | End | Latency rounds | Thermal before → after |")
+        print("|---|---|---:|---|---|---:|---|")
     for label in labels:
         d = logs[label]
         dev = d.get("device", {})
         rounds = max((r["round"] for r in d["lat"]), default=0)
+        if windows:
+            print(f'| {label} | {dev["device"]["host"]} | {d["env"]["build"]["arch"]} | {dev["variant"]} | '
+                  f'{webview(logs, label)} | {d.get("end")} | {rounds} |')
+            continue
         thermal = f'{dev.get("thermal")} → {dev.get("after", {}).get("thermal")}'
         print(f'| {label} | {dev.get("model")} | {dev.get("sdk")} | {webview(logs, label)} | {d.get("end")} | {rounds} | {thermal} |')
 
@@ -141,7 +152,8 @@ def main():
                 rows_csv.append({"environment": label, "webview": webview(logs, label), "shape": shape, "bytes": n, **row})
 
         if logs[label]["ui"]:
-            print(f"\n### Android UI thread and frames (median / max) · idle frame {fmt(logs[label].get('idle', 0), 1)} ms\n")
+            title = "WebView2 frames" if windows else "Android UI thread and frames"
+            print(f"\n### {title} (median / max) · idle frame {fmt(logs[label].get('idle', 0), 1)} ms\n")
             print("| Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |")
             print("|---|---|---|---:|---:|---:|")
             for rec in logs[label]["ui"]:
@@ -149,8 +161,9 @@ def main():
                     ms = [s["ms"] for s in samples]
                     main_ms = [s["mainUs"] / 1000 for s in samples]
                     raf = [s["rafMs"] for s in samples]
+                    native = "N/A" if windows else f'{fmt(median(main_ms))} / {fmt(max(main_ms))}'
                     print(f'| {rec["shape"]} | {size_label(rec["n"])} | {route} | {fmt(median(ms))} | '
-                          f'{fmt(median(main_ms))} / {fmt(max(main_ms))} | {fmt(median(raf))} / {fmt(max(raf))} |')
+                          f'{native} | {fmt(median(raf))} / {fmt(max(raf))} |')
 
     main_labels = [l for l in labels if tables[l] and not l.endswith("-parse")]
     print("\n## direct vs fetch in every environment (rounds won, paired fetch − direct in ms)\n")
@@ -171,9 +184,14 @@ def main():
         def anim(label):
             return "yes" if logs[label].get("lt_idle", {}).get("cssAnimation") else "no"
 
-        print("\n## Per-call blocking at 32 and 64 KiB: long tasks, JS thread, frames and Android UI thread\n")
+        if windows:
+            print("\n## WebView2 per-call blocking at 32 and 64 KiB\n")
+            print("Android Looper timing is unavailable on Windows. The frame and JS measurements cover the WebView renderer.\n")
+        else:
+            print("\n## Per-call blocking at 32 and 64 KiB: long tasks, JS thread, frames and Android UI thread\n")
+        metrics = "and dropped frames (rAF)" if windows else "dropped frames (rAF) and longest Android main Looper message"
         print("Per call: largest gap between MessageChannel ticks on the JS thread, JS long tasks "
-              "(PerformanceObserver, >= 50 ms), dropped frames (rAF) and longest Android main Looper message. "
+              f"(PerformanceObserver, >= 50 ms), {metrics}. "
               "With the CSS animation, 12 elements animate `left` and `background-color` on the main thread during the calls.\n")
         print("### Summary\n")
         print("Long tasks and dropped frames: affected calls / total, over 32 and 64 KiB and both shapes. "
@@ -211,14 +229,16 @@ def main():
                         main_ms = [r["mainUs"] / 1000 for r in sel]
                         lt = sum(1 for r in sel if r["longTasks"])
                         dr = sum(1 for r in sel if r["dropped"])
+                        native = "N/A" if windows else f"{fmt(median(main_ms))} / {fmt(q(main_ms, .95))} / {fmt(max(main_ms))}"
                         print(f"| {label} | {webview(logs, label)} | {anim(label)} | {idle_cell} | {shape} | {size_label(n)} | {route} | "
                               f"{fmt(median(js))} / {fmt(q(js, .95))} / {fmt(max(js))} | {lt}/{len(sel)} | {dr}/{len(sel)} | "
-                              f"{fmt(median(main_ms))} / {fmt(q(main_ms, .95))} / {fmt(max(main_ms))} |")
+                              f"{native} |")
 
     sparse_labels = [l for l in labels if logs[l]["sparse"]]
     if sparse_labels:
         print("\n## Calls spaced 6.5 s apart (`str`, median of 6 calls)\n")
-        print("The CORS preflight of the channel fetch is cached for 5 s, so spaced calls pay it again.\n")
+        if not windows:
+            print("The CORS preflight of the channel fetch is cached for 5 s, so spaced calls pay it again.\n")
         print("| Log | WebView | Size | direct | spaced fetch | back-to-back fetch | extra cost of spaced fetch |")
         print("|---|---|---|---:|---:|---:|---:|")
         for label in sparse_labels:
@@ -228,11 +248,17 @@ def main():
                 print(f'| {label} | {webview(logs, label)} | {size_label(rec["n"])} | {fmt(median(rec["times"]["direct"]))} | '
                       f'{fmt(f)} | {fmt(seq)} | {fmt(f - seq)} |')
 
-    print("\n## Candidate cuts over every environment\n")
+    print("\n## Candidate cuts by build\n" if windows else "\n## Candidate cuts over every environment\n")
     print("A case is one environment × shape × measured size where `8,192 ≤ n < cut` in bytes. "
           "Gain is the median of the per-round medians of the paired differences (fetch − route).")
-    cross_cuts(tables, "direct")
-    cross_cuts(tables, "parse")
+    if windows:
+        for label in main_labels:
+            print(f"\n## Candidate cuts · {label}")
+            for route in ("direct", "parse"):
+                cross_cuts({label: tables[label]}, route)
+    else:
+        cross_cuts(tables, "direct")
+        cross_cuts(tables, "parse")
 
     if args.csv:
         keys = sorted({k for r in rows_csv for k in r}, key=lambda k: (k not in ("environment", "webview", "shape", "bytes"), k))

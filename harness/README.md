@@ -24,13 +24,13 @@ The JSON cut (`MAX_JSON_DIRECT_EXECUTE_THRESHOLD`) is applied in two places in T
 - **Invoke responses** go through `Channel::from_callback_fn` only when the response travels over `postMessage`. That is the case on Android, where the custom protocol cannot read request bodies. Windows and Linux return invoke responses in the body of the `ipc://` request. macOS and iOS always eval JSON responses (`ipc/protocol.rs:369–389`). On those platforms the cut does not touch `invoke`.
 - **`tauri::ipc::Channel::send`** (`JavaScriptChannelId::channel_on`, `ipc/channel.rs:293–325`) applies the cut on every platform.
 
-So `bench.ts` has `mode=invoke` (default on Android, the mode of the delivered data) and `mode=channel` (default elsewhere). In channel mode the commands `payload_channel` / `payload_channel_raw` send the same bytes through a `Channel`. The routes are `direct` (cut above n, eval), `fetch` (default 8,192 cut, channel fetch) and `binary` (`Response` through the channel). The route check counts channel fetches before timing, as before. The `parse` route exists only in invoke mode.
+So `bench.ts` has `mode=invoke` (default on Android, the mode of the delivered data) and `mode=channel` (default elsewhere). In channel mode the commands `payload_channel` / `payload_channel_raw` send the same bytes through a `Channel`. The default routes are `direct` (cut above n, eval), `fetch` (default 8,192 cut, channel fetch) and `binary` (`Response` through the channel). The optional `parse` experiment applies Tauri's JSON formatter to the payload inside the normal channel message. The controls count channel fetches and, when comparing the direct and parse channel routes, actual parses of the seeded JSON. Both checks run before timing.
 
 **Timer resolution.** WebKit (WKWebView, WebKitGTK) rounds `performance.now()` to 1 ms. When the measured resolution is above 0.5 ms, each timed value is the mean of `batch=10` complete sequential calls. Chromium (Android, WebView2) keeps `batch=1`. The resolution and batch size are recorded in `ENV.cfg` (`timerMs`, `batch`). Pass `batch=N` to override it.
 
 ## Requirements
 
-All platforms need Python 3.9+, Node.js 18+ with npm, Rust (rustup) and network access for the first `setup`. `setup` installs `@tauri-apps/cli` 2.13.0 and `esbuild` into `build/node_modules`, downloads `tauri-2.13.0.crate` from crates.io (SHA-256 checked) and applies `tauri-bench.patch`.
+All platforms need Python 3.9+, Node.js 18+ with npm, Rust 1.92+ (rustup) and network access for the first `setup`. `setup` installs `@tauri-apps/cli` 2.13.0 and `esbuild` into `build/node_modules`, downloads `tauri-2.13.0.crate` from crates.io (SHA-256 checked) and applies `tauri-bench.patch`.
 
 | Platform | Extra requirements |
 |---|---|
@@ -68,10 +68,12 @@ The log lives in `getExternalFilesDir(DIRECTORY_DOCUMENTS)/cutsweep/cutsweep.log
 
 ```powershell
 py cutsweep.py setup --platform windows
-py cutsweep.py matrix --platform windows --build --label win-<machine>
+py cutsweep.py matrix --platform windows --build --label win-local
 ```
 
 The three variants need several GB of free disk for `build\src-tauri\target`; the debug ones are the largest because of their PDBs. Keep the build directory outside `%TEMP%`. When disk space runs low, Windows Storage Sense deletes files with old timestamps there, which includes npm and crate files. `setup` refreshes those timestamps and repairs the build directory when files are missing.
+
+Use an MSVC toolchain. If your default Rust is older, select an installed version for this PowerShell session, for example `$env:RUSTUP_TOOLCHAIN = '1.95.0-x86_64-pc-windows-msvc'`. Keep the inspector closed manually. With the pinned wry 0.58.2, the WebView2 backend always reports `false` for `is_devtools_open()` in debug builds.
 
 ### macOS (WKWebView)
 
@@ -112,6 +114,8 @@ python3 cutsweep.py check ../raw-profiles/*.log
 
 `key=value` settings (see `readConfig` in `bench.ts`): `mode`, `sizes`, `shapes`, `routes`, `rounds`, `iters`, `warm`, `batch`, `ui`, `sparse`, `lt`, `ltAnim`, `ltSizes`, `ltRounds`, `ltIters`. `matrix --phases latency,lt,ltanim` adds the UI-blocking passes. The Android Looper column is `-1` on other platforms. `--repeat N` repeats the matrix and rotates the variant order.
 
+Use `--phases full,lt,ltanim` to reproduce the complete Android test schedule. The `full` phase uses 14 payload sizes from 8 KiB to 1 MiB, four routes, the large-payload frame sweep and spaced calls. The two remaining phases measure per-call blocking at 32 and 64 KiB with CSS off and on. The Windows commands and results are in the [Windows study](../raw/windows/README.md).
+
 ## Analysis
 
 `profiles.py` checks every log again, lists the excluded ones and prints, per environment, mode, shape and size:
@@ -119,7 +123,7 @@ python3 cutsweep.py check ../raw-profiles/*.log
 - the rows where the variant changes the faster route;
 - a 64 KiB cut summary per environment and variant: the worst paired gain below 64 KiB, the cases without a majority of eval wins, and the sizes ≥ 64 KiB where eval still wins.
 
-`analyze.py` is the analysis of the delivered Android logs in `../raw/`.
+`analyze.py` generates the detailed Android and Windows study tables, including the UI and spaced-call results. Give it the directory of study logs, such as `../raw/android` or `../raw/windows/full`.
 
 ## Files
 

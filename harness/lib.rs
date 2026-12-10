@@ -8,6 +8,7 @@
 //   binary -> `payload_raw`, the same bytes as a `tauri::ipc::Response` (channel fetch)
 // mode=channel (`tauri::ipc::Channel::send`, which applies the cut on every platform):
 //   direct -> `payload_channel` with the cut above n (eval)
+//   parse  -> the same channel envelope, formatting the message via Tauri's JSON.parse helper
 //   fetch  -> `payload_channel` with the default cut (channel fetch)
 //   binary -> `payload_channel_raw` (channel fetch from 1,024 bytes)
 use std::collections::{BTreeMap, HashMap};

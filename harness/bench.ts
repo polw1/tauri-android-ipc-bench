@@ -246,12 +246,28 @@ async function routeCheck() {
   for (const shape of cfg.shapes) for (const n of cfg.sizes) for (const route of cfg.routes) controls.push([route, shape, n]);
   for (const [route, shape, n] of controls) {
     const before = fetches;
-    await timed(route, shape, n);
+    // Both direct routes bypass fetch. In the optional channel parse experiment, also
+    // count parses of the seeded payload during controls only, before latency sampling.
+    const probe = cfg.mode === 'channel' && cfg.routes.includes('parse') && (route === 'parse' || route === 'direct');
+    let parses = 0;
+    const originalParse = JSON.parse;
+    if (probe) JSON.parse = (text, reviver) => {
+      if (typeof text === 'string' && text.startsWith('{"s":"')) parses++;
+      return originalParse(text, reviver);
+    };
+    try {
+      await timed(route, shape, n);
+    } finally {
+      if (probe) JSON.parse = originalParse;
+    }
     const used = fetches - before;
     const expected = route === 'direct' || route === 'parse' || (route === 'fetch' && n < DEFAULT_CUT) ||
       (route === 'binary' && n < RAW_CUT) ? 0 : 1;
-    log('ROUTE', {route, shape, n, fetches: used});
+    log('ROUTE', {route, shape, n, fetches: used, parses: probe ? parses : undefined});
     if (used !== expected) fail(`route ${route}/${shape}/${n}: fetches=${used}`);
+    if (probe && parses !== Number(route === 'parse' && n > 10240)) {
+      fail(`route ${route}/${shape}/${n}: parses=${parses}`);
+    }
   }
 }
 
@@ -513,7 +529,6 @@ async function main() {
   if (cfg.mode === 'invoke' && build.os !== 'android') {
     fail(`mode=invoke: on ${build.os} invoke responses do not go through the JSON cut; use mode=channel`);
   }
-  if (cfg.mode === 'channel' && cfg.routes.includes('parse')) fail('route parse exists only in mode=invoke');
   await routeCheck();
   log('ROUTES_OK', {});
   await flush();

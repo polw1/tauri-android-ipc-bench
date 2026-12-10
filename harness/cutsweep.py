@@ -21,9 +21,11 @@ reported by the binary (OPT_LEVEL, DEBUG, cfg!(debug_assertions)), the DONE line
 that fails a check is kept as <label>.rejected.log and the command exits with status 1.
 """
 import argparse
+from collections import Counter
 import datetime
 import hashlib
 import io
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -498,6 +500,32 @@ def verify(text, build_record, run_id=None):
     rounds = [r["round"] for t, r in records if t == "ROUND_DONE"]
     if rounds != list(range(1, cfg.get("rounds", 0) + 1)):
         problems.append(f"ROUND_DONE sequence {rounds}")
+    # The DONE sample count covers latency only. Check the independent phase records too.
+    if cfg.get("ui"):
+        ui = [r for t, r in records if t == "UI"]
+        want_ui = Counter(product(cfg["shapes"], (16384, 65536, 262144, 1048576)))
+        if Counter((r["shape"], r["n"]) for r in ui) != want_ui or tags.count("UI_IDLE") != 1:
+            problems.append("incomplete UI sweep")
+        if any(set(r["rows"]) != set(cfg["routes"]) or any(len(v) != 15 for v in r["rows"].values()) for r in ui):
+            problems.append("incomplete per-route UI samples")
+    if cfg.get("sparse"):
+        spaced = [r for t, r in records if t == "SPARSE"]
+        if sorted(r["n"] for r in spaced) != [16384, 65536] or any(
+            set(r["times"]) != {"direct", "fetch"} or any(len(v) != 6 for v in r["times"].values()) for r in spaced
+        ):
+            problems.append("incomplete spaced calls")
+    if cfg.get("lt"):
+        cells = product(range(1, cfg["ltRounds"] + 1), cfg["shapes"], cfg["ltSizes"], cfg["routes"])
+        want_lt = {cell: cfg["ltIters"] for cell in cells if cfg["ltIters"] > 0}
+        got_lt = Counter((r["round"], r["shape"], r["n"], r["route"])
+                         for tag, block in records if tag == "LT" for r in block["rows"])
+        if got_lt != want_lt:
+            problems.append("incomplete per-call blocking samples")
+        idle = [r for t, r in records if t == "LT_IDLE"]
+        if len(idle) != 1 or idle[0].get("cssAnimation") != cfg["ltAnim"]:
+            problems.append("missing or mismatched LT baseline")
+        elif cfg["ltAnim"] and not idle[0].get("animMoving"):
+            problems.append("CSS animation did not move")
     return problems
 
 
@@ -772,6 +800,8 @@ def cmd_run(args):
 
 
 PHASES = {
+    # Full Android study: bench.ts defaults to 14 sizes through 1 MiB, then UI and spaced calls.
+    "full": {"routes": "direct,parse,fetch,binary", "ui": "1", "sparse": "1"},
     # Latency sweep of the profile study: 8–128 KiB, two shapes, 3 paired rounds.
     "latency": {"sizes": PROFILE_SIZES, "ui": "0", "sparse": "0"},
     # UI blocking at 32/64 KiB (Android: also the Looper monitor), without and with a main-thread animation.

@@ -10,7 +10,7 @@
 +
 +static JSON_DIRECT_PARSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 +
-+/// Bench patch: when true, direct invoke responses use `format_raw` (JSON.parse for objects/arrays > 10 KiB).
++/// Bench patch: enable the JSON.parse formatting experiment for direct JSON messages.
 +#[doc(hidden)]
 +pub fn set_json_direct_parse(on: bool) {
 +  JSON_DIRECT_PARSE.store(on, Ordering::Relaxed);
@@ -24,16 +24,33 @@
  // 1024 byte payload runs  roughly 30% faster through eval than through fetch on macOS
  const MAX_RAW_DIRECT_EXECUTE_THRESHOLD: usize = 1024;
  
-@@ -292,7 +307,7 @@
+@@ -292,11 +307,20 @@
          match body {
            // Don't go through the fetch process if the payload is small
            InvokeResponseBody::Json(json_string)
 -            if json_string.len() < MAX_JSON_DIRECT_EXECUTE_THRESHOLD =>
 +            if json_string.len() < MAX_JSON_DIRECT_EXECUTE_THRESHOLD.load(Ordering::Relaxed) =>
            {
-             webview.eval(format_raw_js(
-               callback_id,
-@@ -414,9 +429,14 @@
+-            webview.eval(format_raw_js(
+-              callback_id,
+-              format!("{{ message: {json_string}, index: {current_index} }}"),
+-            ))?;
++            if JSON_DIRECT_PARSE.load(Ordering::Relaxed) {
++              let js = super::format_callback::serialize_js_with(
++                json_string,
++                Default::default(),
++                |message| format_raw_js(callback_id, format!("{{ message: {message}, index: {current_index} }}")),
++              )?;
++              webview.eval(js)?;
++            } else {
++              webview.eval(format_raw_js(
++                callback_id,
++                format!("{{ message: {json_string}, index: {current_index} }}"),
++              ))?;
++            }
+           }
+           InvokeResponseBody::Raw(bytes) if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD => {
+@@ -414,9 +438,14 @@
          match body {
            // Don't go through the fetch process if the payload is small
            InvokeResponseBody::Json(json_string)
@@ -50,6 +67,13 @@
            }
            InvokeResponseBody::Raw(bytes) if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD => {
              let bytes_as_json_array = serde_json::to_string(&bytes)?;
+--- a/src/ipc/format_callback.rs
++++ b/src/ipc/format_callback.rs
+@@ -42,3 +42,3 @@
+-fn serialize_js_with<F: FnOnce(&str) -> String>(
++pub(super) fn serialize_js_with<F: FnOnce(&str) -> String>(
+   json_string: String,
+   options: serialize_to_javascript::Options,
 --- a/src/ipc/mod.rs	2026-12-08 00:03:44.994694785 -0300
 +++ b/src/ipc/mod.rs	2026-12-08 00:27:54.347089131 -0300
 @@ -36,7 +36,7 @@
