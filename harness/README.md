@@ -28,6 +28,10 @@ So `bench.ts` has `mode=invoke` (default on Android, the mode of the delivered d
 
 **Timer resolution.** WebKit (WKWebView, WebKitGTK) rounds `performance.now()` to 1 ms. When the measured resolution is above 0.5 ms, each timed value is the mean of `batch=10` complete sequential calls. Chromium (Android, WebView2) keeps `batch=1`. The resolution and batch size are recorded in `ENV.cfg` (`timerMs`, `batch`). Pass `batch=N` to override it.
 
+With `batch=K`, each call inside the batch also waits for its command response (`settle()`), so the batched interval covers the whole call. With `batch=1` the timer stops when the channel message arrives. On direct delivery the message arrives before the response, so batching adds that wait to `direct` only. Across the 54 macOS and 54 iOS cells measured both ways, no cell changed sides. The batched `fetch − direct` difference was lower by a median of 0.07 ms on macOS and 0.03 ms on iOS. A crossover measured in batches is therefore a lower bound for the size up to which direct delivery wins.
+
+**Estimators.** With a 1 ms timer a median of single calls collapses to whole ticks (0 or 1 ms). The mean of the quantized intervals stays unbiased, because calls start at random phases of the tick. For logs with `timerMs ≥ 0.5`, `analyze.py` and `profiles.py` therefore report means of the per-round means and a 95% t-interval of the paired difference over rounds. A route counts as faster only when that interval excludes zero. Chromium logs keep the median of the per-round medians and the majority of rounds.
+
 ## Requirements
 
 All platforms need Python 3.9+, Node.js 18+ with npm, Rust 1.92+ (rustup) and network access for the first `setup`. `setup` installs `@tauri-apps/cli` 2.13.0 and `esbuild` into `build/node_modules`, downloads `tauri-2.13.0.crate` from crates.io (SHA-256 checked) and applies `tauri-bench.patch`.
@@ -121,9 +125,9 @@ Use `--phases full,lt,ltanim` to reproduce the complete Android test schedule. T
 ## Analysis
 
 `profiles.py` checks every log again, lists the excluded ones and prints, per environment, mode, shape and size:
-- the eval and `fetch` medians, the paired `fetch − direct` difference and the rounds won by eval, for each variant;
+- the eval and `fetch` medians (means with a 95% interval for WebKit logs), the paired `fetch − direct` difference and the rounds won by eval, for each variant;
 - the rows where the variant changes the faster route;
-- a 64 KiB cut summary per environment and variant: the worst paired gain below 64 KiB, the cases without a majority of eval wins, and the sizes ≥ 64 KiB where eval still wins.
+- a 64 KiB cut summary per environment and variant: the worst paired gain below 64 KiB, the cases where eval is not faster, and the sizes ≥ 64 KiB where eval is still faster.
 
 `analyze.py` generates the detailed Android, Windows, macOS and iOS study tables, including the UI and spaced-call results. Give it the directory of study logs, such as `../raw/android` or `../raw/windows/full`.
 

@@ -50,7 +50,7 @@
 | 512 KiB | 14.40 | 15.55 | 10.70 | 11.15 | -3.35 | 0/3 | 0/3 |
 | 1 MiB | 28.55 | 30.95 | 17.80 | 18.05 | -10.90 | 0/3 | 0/3 |
 
-### WebView2 frames (median / max) · idle frame 6.9 ms
+### WebView2 frames (latency median / max, rAF median / max) · idle frame 6.9 ms
 
 | Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |
 |---|---|---|---:|---:|---:|
@@ -128,7 +128,7 @@
 | 512 KiB | 13.15 | 14.05 | 10.15 | 9.90 | -3.15 | 0/3 | 0/3 |
 | 1 MiB | 27.85 | 30.05 | 17.85 | 17.95 | -10.20 | 0/3 | 0/3 |
 
-### WebView2 frames (median / max) · idle frame 6.9 ms
+### WebView2 frames (latency median / max, rAF median / max) · idle frame 6.9 ms
 
 | Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |
 |---|---|---|---:|---:|---:|
@@ -279,7 +279,7 @@ A case is one environment × shape × measured size where `8,192 ≤ n < cut` in
 
 ### `direct` vs `fetch` · environments: win11-4800h-debug-opt-full
 
-| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases without a majority of round wins |
+| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases where `direct` is not faster |
 |---|---:|---:|---:|---|
 | 16 KiB | 4 | 2.20 | 1.90 (win11-4800h-debug-opt-full/rows/12 KiB) | — |
 | 32 KiB | 8 | 2.12 | 1.65 (win11-4800h-debug-opt-full/rows/24 KiB) | — |
@@ -290,7 +290,7 @@ A case is one environment × shape × measured size where `8,192 ≤ n < cut` in
 
 ### `parse` vs `fetch` · environments: win11-4800h-debug-opt-full
 
-| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases without a majority of round wins |
+| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases where `parse` is not faster |
 |---|---:|---:|---:|---|
 | 16 KiB | 4 | 2.20 | 1.95 (win11-4800h-debug-opt-full/rows/12 KiB) | — |
 | 32 KiB | 8 | 2.10 | 1.80 (win11-4800h-debug-opt-full/rows/24 KiB) | — |
@@ -303,7 +303,7 @@ A case is one environment × shape × measured size where `8,192 ≤ n < cut` in
 
 ### `direct` vs `fetch` · environments: win11-4800h-release-full
 
-| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases without a majority of round wins |
+| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases where `direct` is not faster |
 |---|---:|---:|---:|---|
 | 16 KiB | 4 | 2.22 | 2.00 (win11-4800h-release-full/rows/12 KiB) | — |
 | 32 KiB | 8 | 2.20 | 1.60 (win11-4800h-release-full/rows/24 KiB) | — |
@@ -314,7 +314,7 @@ A case is one environment × shape × measured size where `8,192 ≤ n < cut` in
 
 ### `parse` vs `fetch` · environments: win11-4800h-release-full
 
-| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases without a majority of round wins |
+| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases where `parse` is not faster |
 |---|---:|---:|---:|---|
 | 16 KiB | 4 | 2.25 | 2.00 (win11-4800h-release-full/rows/12 KiB) | — |
 | 32 KiB | 8 | 2.15 | 1.80 (win11-4800h-release-full/rows/24 KiB) | — |

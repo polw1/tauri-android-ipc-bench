@@ -29,7 +29,7 @@ Logs: `win11-4800h-debug.log`, `win11-4800h-debug-opt.log`, `win11-4800h-release
 
 Cases are sizes with 8 KiB ≤ n < 64 KiB, which the proposed cut moves from `fetch` to eval.
 
-| Environment | Platform | Mode | Variant | Cases | Worst paired gain (ms) | Cases without a majority of eval wins | Sizes ≥ 64 KiB where eval still wins |
+| Environment | Platform | Mode | Variant | Cases | Worst paired gain (ms) | Cases where eval is not faster | Sizes ≥ 64 KiB where eval is still faster |
 |---|---|---|---|---:|---|---|---|
 | win11-4800h | windows | channel | debug | 6 | +0.15 (rows/32 KiB) | — | — |
 | win11-4800h | windows | channel | debug-opt | 6 | +1.70 (rows/32 KiB) | — | rows/64 KiB, rows/72 KiB, str/64 KiB, str/72 KiB, str/80 KiB, str/88 KiB, str/96 KiB |

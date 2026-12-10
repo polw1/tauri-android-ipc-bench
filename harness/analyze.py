@@ -1,21 +1,71 @@
 """Summarizes the benchmark logs and evaluates candidate cuts.
 
 Usage: python3 analyze.py ../raw --csv ../raw/summary.csv > ../raw/analysis.md
+
+Estimators. Chromium timers (Android, WebView2) resolve 0.1 ms or better: each cell uses the median of the
+per-round medians and the rounds won. WebKit rounds performance.now() to 1 ms (`timerMs` in ENV.cfg >= 0.5).
+There a median of single calls collapses to whole ticks (0 or 1 ms), while the mean of the quantized
+intervals stays unbiased because calls start at random phases of the tick. WebKit cells therefore use the
+mean of the per-round means, and the paired difference carries a 95% t-interval over rounds. A route is
+called faster only when that interval excludes zero.
 """
 import argparse
 import csv
 import json
+import math
 from pathlib import Path
-from statistics import median
+from statistics import mean, median, stdev
 
 CANDIDATES = [16384, 32768, 65536, 131072, 262144, 524288]
 ORDER = ["realme", "galaxy", "api27", "api29", "api31", "api33", "api35", "api36"]
 ROUTES = ["direct", "parse", "fetch", "binary"]
+# Two-sided 95% Student t quantiles by degrees of freedom.
+T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228}
 
 
 def q(values, p):
     values = sorted(values)
     return values[min(len(values) - 1, int(round(p * (len(values) - 1))))]
+
+
+def quantized(data):
+    """True for logs whose timer step is 1 ms (WebKit)."""
+    return data.get("env", {}).get("cfg", {}).get("timerMs", 0) >= 0.5
+
+
+def center_for(data):
+    return mean if quantized(data) else median
+
+
+def interval(values):
+    """95% t-interval of the mean of per-round values; None with fewer than two rounds."""
+    if len(values) < 2:
+        return None
+    half = T95.get(len(values) - 1, 1.96) * stdev(values) / math.sqrt(len(values))
+    return mean(values) - half, mean(values) + half
+
+
+def verdict(row, route="direct"):
+    """`route`, `fetch` or the undecided label for one cell of a latency table."""
+    if row.get("estimator") == "mean":
+        low, high = row.get(f"fetch-{route}_lo"), row.get(f"fetch-{route}_hi")
+        if low is None:
+            return "inconclusive"
+        return route if low > 0 else "fetch" if high < 0 else "inconclusive"
+    if row[f"{route}<fetch"] * 2 > row["rounds"]:
+        return route
+    if row.get(f"fetch<{route}", 0) * 2 > row["rounds"]:
+        return "fetch"
+    return "no majority"
+
+
+def digits(row):
+    return 3 if row.get("estimator") == "mean" else 2
+
+
+def span(row, key):
+    low, high = row.get(key + "_lo"), row.get(key + "_hi")
+    return "—" if low is None else f"{low:+.3f} … {high:+.3f}"
 
 
 def load(path):
@@ -50,24 +100,32 @@ def load(path):
 
 def latency_table(data):
     """Per (shape, size): per-route statistics and paired comparisons."""
+    center = center_for(data)
     cases = {}
     for rec in data["lat"]:
         cases.setdefault((rec["shape"], rec["n"]), []).append(rec)
     out = {}
+
+    def paired(row, key, recs, slow, fast):
+        per_round = [center([s - f for f, s in zip(r["times"][fast], r["times"][slow])]) for r in recs]
+        row[key] = center(per_round)
+        if center is mean:
+            row[key + "_lo"], row[key + "_hi"] = interval(per_round) or (None, None)
+
     for (shape, n), recs in sorted(cases.items()):
         routes = list(recs[0]["times"])
-        row = {"rounds": len(recs)}
+        row = {"rounds": len(recs), "estimator": "mean" if center is mean else "median"}
         for route in routes:
-            row[route] = median(median(r["times"][route]) for r in recs)
+            row[route] = center([center(r["times"][route]) for r in recs])
             row[route + "_p95"] = median(q(r["times"][route], .95) for r in recs)
         for other in [r for r in routes if r != "direct"]:
-            row[f"{other}-direct"] = median(median(o - d for o, d in zip(r["times"][other], r["times"]["direct"])) for r in recs)
-            row[f"direct<{other}"] = sum(1 for r in recs if median(r["times"]["direct"]) < median(r["times"][other]))
+            paired(row, f"{other}-direct", recs, other, "direct")
+            row[f"direct<{other}"] = sum(1 for r in recs if center(r["times"]["direct"]) < center(r["times"][other]))
         if "fetch" in routes and "direct" in routes:
-            row["fetch<direct"] = sum(median(r["times"]["fetch"]) < median(r["times"]["direct"]) for r in recs)
+            row["fetch<direct"] = sum(center(r["times"]["fetch"]) < center(r["times"]["direct"]) for r in recs)
         if "parse" in routes:
-            row["fetch-parse"] = median(median(f - p for p, f in zip(r["times"]["parse"], r["times"]["fetch"])) for r in recs)
-            row["parse<fetch"] = sum(1 for r in recs if median(r["times"]["parse"]) < median(r["times"]["fetch"]))
+            paired(row, "fetch-parse", recs, "fetch", "parse")
+            row["parse<fetch"] = sum(1 for r in recs if center(r["times"]["parse"]) < center(r["times"]["fetch"]))
         out[(shape, n)] = row
     return out
 
@@ -94,7 +152,7 @@ def cross_cuts(tables, route):
     if route == "direct":
         envs = [l for l in envs if not l.endswith("-parse")]
     print(f"\n### `{route}` vs `fetch` · environments: {', '.join(envs)}\n")
-    print("| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases without a majority of round wins |")
+    print(f"| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases where `{route}` is not faster |")
     print("|---|---:|---:|---:|---|")
     for cut in CANDIDATES:
         cases = [(l, shape, n, row) for l in envs for (shape, n), row in tables[l].items() if 8192 <= n < cut]
@@ -102,8 +160,9 @@ def cross_cuts(tables, route):
             continue
         gains = sorted(row[gain_key] for *_, row in cases)
         worst = min(cases, key=lambda c: c[3][gain_key])
-        losses = [f"{l}/{shape}/{size_label(n)}" for l, shape, n, row in cases if row[win_key] <= row["rounds"] // 2]
-        print(f"| {size_label(cut)} | {len(cases)} | {fmt(median(gains))} | {fmt(worst[3][gain_key])} "
+        d = digits(worst[3])
+        losses = [f"{l}/{shape}/{size_label(n)}" for l, shape, n, row in cases if verdict(row, route) != route]
+        print(f"| {size_label(cut)} | {len(cases)} | {fmt(median(gains), d)} | {fmt(worst[3][gain_key], d)} "
               f"({worst[0]}/{worst[1]}/{size_label(worst[2])}) | {', '.join(losses) or '—'} |")
 
 
@@ -144,6 +203,14 @@ def main():
         thermal = f'{dev.get("thermal")} → {dev.get("after", {}).get("thermal")}'
         print(f'| {label} | {dev.get("model")} | {dev.get("sdk")} | {webview(logs, label)} | {d.get("end")} | {rounds} | {thermal} |')
 
+    webkit = bool(labels) and all(quantized(logs[l]) for l in labels)
+    center = mean if webkit else median
+    word = "mean" if webkit else "median"
+    if webkit:
+        print("\nWebKit rounds `performance.now()` to 1 ms. Latencies are means of the per-round means, and the paired "
+              "difference carries a 95% t-interval over rounds. A route counts as faster only when that interval "
+              "excludes zero. Frame, JS-gap and spaced-call columns use the mean where they say so.\n")
+
     rows_csv = []
     for label in labels:
         table = tables[label]
@@ -153,19 +220,22 @@ def main():
         print(f"\n## {label} · WebView {webview(logs, label)}\n")
         for shape in sorted({s for s, _ in table}):
             routes = [r for r in ROUTES if r in table[(shape, sizes[0])]]
-            print(f"\n### `{shape}` · median of the per-round medians (ms)\n")
-            print(f"| Size | {' | '.join(routes)} | fetch − direct (paired) | direct < fetch | parse < fetch |")
-            print("|---|" + "---:|" * (len(routes) + 3))
+            print(f"\n### `{shape}` · {word} of the per-round {word}s (ms)\n")
+            ci_head = " 95% interval |" if webkit else ""
+            print(f"| Size | {' | '.join(routes)} | fetch − direct (paired) |{ci_head} direct < fetch | parse < fetch |")
+            print("|---|" + "---:|" * (len(routes) + 3 + bool(webkit)))
             for n in sizes:
                 row = table[(shape, n)]
-                cells = " | ".join(fmt(row[r]) for r in routes)
+                d = digits(row)
+                cells = " | ".join(fmt(row[r], d) for r in routes)
                 parse = f'{row["parse<fetch"]}/{row["rounds"]}' if "parse<fetch" in row else "—"
-                print(f'| {size_label(n)} | {cells} | {fmt(row["fetch-direct"])} | {row["direct<fetch"]}/{row["rounds"]} | {parse} |')
+                ci = f" {span(row, 'fetch-direct')} |" if webkit else ""
+                print(f'| {size_label(n)} | {cells} | {fmt(row["fetch-direct"], d)} |{ci} {row["direct<fetch"]}/{row["rounds"]} | {parse} |')
                 rows_csv.append({"environment": label, "webview": webview(logs, label), "shape": shape, "bytes": n, **row})
 
         if logs[label]["ui"]:
             title = f"{renderer} frames" if profile_study else "Android UI thread and frames"
-            print(f"\n### {title} (median / max) · idle frame {fmt(logs[label].get('idle', 0), 1)} ms\n")
+            print(f"\n### {title} (latency {word} / max, rAF median / max) · idle frame {fmt(logs[label].get('idle', 0), 1)} ms\n")
             print("| Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |")
             print("|---|---|---|---:|---:|---:|")
             for rec in logs[label]["ui"]:
@@ -174,7 +244,7 @@ def main():
                     main_ms = [s["mainUs"] / 1000 for s in samples]
                     raf = [s["rafMs"] for s in samples]
                     native = "N/A" if profile_study else f'{fmt(median(main_ms))} / {fmt(max(main_ms))}'
-                    print(f'| {rec["shape"]} | {size_label(rec["n"])} | {route} | {fmt(median(ms))} | '
+                    print(f'| {rec["shape"]} | {size_label(rec["n"])} | {route} | {fmt(center(ms))} | '
                           f'{native} | {fmt(median(raf))} / {fmt(max(raf))} |')
 
     main_labels = [l for l in labels if tables[l] and not l.endswith("-parse")]
@@ -188,7 +258,8 @@ def main():
             cells = []
             for label in main_labels:
                 row = tables[label].get((shape, n))
-                cells.append(f'{row["direct<fetch"]}/{row["rounds"]} ({fmt(row["fetch-direct"], 1)})' if row else "—")
+                diff = fmt(row["fetch-direct"], 3 if webkit else 1) if row else ""
+                cells.append(f'{row["direct<fetch"]}/{row["rounds"]} ({diff})' if row else "—")
             print(f"| {size_label(n)} | " + " | ".join(cells) + " |")
 
     lt_labels = [l for l in labels if logs[l]["lt"]]
@@ -207,8 +278,9 @@ def main():
               "With the CSS animation, 12 elements animate `left` and `background-color` on the main thread during the calls.\n")
         print("### Summary\n")
         print("Long tasks and dropped frames: affected calls / total, over 32 and 64 KiB and both shapes. "
-              "The JS tick gap is the median of the per-call maxima for `rows` at 64 KiB.\n")
-        print("| Log | WebView | CSS animation | Long tasks direct | Long tasks fetch | Dropped frames direct | Dropped frames fetch | Median largest JS tick gap for `rows` at 64 KiB, direct / fetch |")
+              f"The JS tick gap is the {word} of the per-call maxima for `rows` at 64 KiB.\n")
+        print("| Log | WebView | CSS animation | Long tasks direct | Long tasks fetch | Dropped frames direct | Dropped frames fetch | "
+              f"{word.capitalize()} largest JS tick gap for `rows` at 64 KiB, direct / fetch |")
         print("|---|---|---|---:|---:|---:|---:|---:|")
         for label in lt_labels:
             rows = logs[label]["lt"]
@@ -223,17 +295,17 @@ def main():
             js = []
             for route in ("direct", "fetch"):
                 sel = [r["jsMaxMs"] for r in rows if r["route"] == route and r["shape"] == "rows" and r["n"] == 65536]
-                js.append(fmt(median(sel)) if sel else "—")
+                js.append(fmt(center(sel)) if sel else "—")
             print(f"| {label} | {webview(logs, label)} | {anim(label)} | {cells[0]} | {cells[1]} | {cells[2]} | {cells[3]} | {js[0]} / {js[1]} |")
 
         print("\n### Detail\n")
-        print("Median / p95 / max in ms; long tasks and dropped frames as affected calls / total.\n")
-        print("| Log | WebView | CSS animation | Idle JS tick gap median / max | Shape | Size | Route | Largest JS tick gap | Long tasks | Dropped frames | Android Looper |")
+        print(f"{word.capitalize()} / p95 / max in ms; long tasks and dropped frames as affected calls / total.\n")
+        print(f"| Log | WebView | CSS animation | Idle JS tick gap {word} / max | Shape | Size | Route | Largest JS tick gap | Long tasks | Dropped frames | Android Looper |")
         print("|---|---|---|---|---|---|---|---|---:|---:|---|")
         for label in lt_labels:
             rows = logs[label]["lt"]
             gaps = logs[label].get("lt_idle", {}).get("jsMaxMs", [0])
-            idle_cell = f"{fmt(median(gaps))} / {fmt(max(gaps))}"
+            idle_cell = f"{fmt(center(gaps))} / {fmt(max(gaps))}"
             for shape in ["str", "rows"]:
                 for n in sorted({r["n"] for r in rows}):
                     for route in ["direct", "fetch"]:
@@ -247,12 +319,12 @@ def main():
                         dr = sum(1 for r in sel if r["dropped"])
                         native = "N/A" if profile_study else f"{fmt(median(main_ms))} / {fmt(q(main_ms, .95))} / {fmt(max(main_ms))}"
                         print(f"| {label} | {webview(logs, label)} | {anim(label)} | {idle_cell} | {shape} | {size_label(n)} | {route} | "
-                              f"{fmt(median(js))} / {fmt(q(js, .95))} / {fmt(max(js))} | {lt} | {dr}/{len(sel)} | "
+                              f"{fmt(center(js))} / {fmt(q(js, .95))} / {fmt(max(js))} | {lt} | {dr}/{len(sel)} | "
                               f"{native} |")
 
     sparse_labels = [l for l in labels if logs[l]["sparse"]]
     if sparse_labels:
-        print("\n## Calls spaced 6.5 s apart (`str`, median of 6 calls)\n")
+        print(f"\n## Calls spaced 6.5 s apart (`str`, {word} of 6 calls)\n")
         if not profile_study:
             print("The CORS preflight of the channel fetch is cached for 5 s, so spaced calls pay it again.\n")
         print("| Log | WebView | Size | direct | spaced fetch | back-to-back fetch | extra cost of spaced fetch |")
@@ -260,13 +332,14 @@ def main():
         for label in sparse_labels:
             for rec in logs[label]["sparse"]:
                 seq = tables[label][("str", rec["n"])]["fetch"]
-                f = median(rec["times"]["fetch"])
-                print(f'| {label} | {webview(logs, label)} | {size_label(rec["n"])} | {fmt(median(rec["times"]["direct"]))} | '
+                f = center(rec["times"]["fetch"])
+                print(f'| {label} | {webview(logs, label)} | {size_label(rec["n"])} | {fmt(center(rec["times"]["direct"]))} | '
                       f'{fmt(f)} | {fmt(seq)} | {fmt(f - seq)} |')
 
     print("\n## Candidate cuts by build\n" if profile_study else "\n## Candidate cuts over every environment\n")
     print("A case is one environment × shape × measured size where `8,192 ≤ n < cut` in bytes. "
-          "Gain is the median of the per-round medians of the paired differences (fetch − route).")
+          f"Gain is the {word} of the per-round {word}s of the paired differences (fetch − route)"
+          + (", and a route is faster only when its 95% interval excludes zero." if webkit else "."))
     if profile_study:
         for label in main_labels:
             print(f"\n## Candidate cuts · {label}")

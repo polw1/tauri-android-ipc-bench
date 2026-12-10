@@ -7,6 +7,7 @@ Reads the latency logs written by `cutsweep.py run/matrix` (<label>.log; *.rejec
 re-checks each one and excludes any whose reported profile, run id, DONE line or sample count is wrong.
 Per cell: median of the per-round medians for eval (`direct`) and `fetch`, the paired difference
 `fetch − direct` (median over rounds of the per-iteration median) and the rounds won by eval.
+Logs with a 1 ms timer (WebKit) use means and a 95% t-interval over rounds instead; see analyze.py.
 """
 import argparse
 import csv
@@ -15,7 +16,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from analyze import latency_table, fmt, size_label  # noqa: E402
+from analyze import latency_table, fmt, size_label, verdict, digits, span, quantized  # noqa: E402
 from cutsweep import VARIANTS, verify  # noqa: E402
 
 CUT = 65536
@@ -72,7 +73,10 @@ def main():
             continue  # lt / ltanim phases
         h = data["header"]
         key = (environment(h), h["platform"], data["env"]["cfg"]["mode"])
-        slot = groups.setdefault(key, {}).setdefault(h["variant"], {"lat": [], "webview": set(), "files": []})
+        slot = groups.setdefault(key, {}).setdefault(h["variant"], {"lat": [], "webview": set(), "files": [],
+                                                                     "env": data["env"]})
+        if quantized({"env": slot["env"]}) != quantized(data):
+            sys.exit(f"{f.name}: timer resolution differs from the other logs of {key}")
         slot["lat"] += data["lat"]
         slot["webview"].add(webview(data))
         slot["files"].append(f.name)
@@ -80,6 +84,10 @@ def main():
     print("# Build variants: eval (`direct`) vs `fetch`\n")
     print("Cells: `direct / fetch` medians in ms · paired `fetch − direct` in ms · rounds won by eval. "
           "A positive difference means eval was faster.\n")
+    if any(quantized(slot) for variants in groups.values() for slot in variants.values()):
+        print("Environments whose timer step is 1 ms (WebKit) show means instead of medians, with the 95% t-interval "
+              "over rounds after the paired difference. There a route is faster only when the interval excludes zero; "
+              "otherwise the cell is inconclusive.\n")
     if excluded:
         print("## Excluded logs\n")
         for name, problems in excluded:
@@ -89,9 +97,12 @@ def main():
     rows_csv, flips, cut_summary = [], [], []
     for (env, platform, mode), variants in sorted(groups.items()):
         present = [v for v in VARIANTS if v in variants]
-        tables = {v: latency_table({"lat": variants[v]["lat"]}) for v in present}
+        tables = {v: latency_table({"lat": variants[v]["lat"], "env": variants[v]["env"]}) for v in present}
         webviews = sorted(set().union(*(variants[v]["webview"] for v in present)))
         print(f"## {env} · {platform} · WebView {', '.join(webviews)} · mode `{mode}`\n")
+        if any(quantized(variants[v]) for v in present):
+            print("Estimator: mean (1 ms timer). Cells: `direct / fetch` means · paired `fetch − direct` "
+                  "(95% interval) · rounds won by eval.\n")
         print("Logs: " + ", ".join(f"`{n}`" for v in present for n in variants[v]["files"]) + "\n")
         print("| Shape | Size | " + " | ".join(present) + " | Faster route |")
         print("|---|---|" + "---|" * len(present) + "---|")
@@ -103,9 +114,11 @@ def main():
                 if not row or "fetch-direct" not in row:
                     cells.append("—")
                     continue
-                won = row["direct<fetch"]
-                cells.append(f"{fmt(row['direct'])} / {fmt(row['fetch'])} · {row['fetch-direct']:+.2f} · {won}/{row['rounds']}")
-                winners.append("eval" if won * 2 > row["rounds"] else "fetch" if row["fetch<direct"] * 2 > row["rounds"] else "no majority")
+                won, d = row["direct<fetch"], digits(row)
+                ci = f" ({span(row, 'fetch-direct')})" if row["estimator"] == "mean" else ""
+                cells.append(f"{fmt(row['direct'], d)} / {fmt(row['fetch'], d)} · {row['fetch-direct']:+.{d}f}{ci} · "
+                             f"{won}/{row['rounds']}")
+                winners.append({"direct": "eval"}.get(verdict(row), verdict(row)))
                 rows_csv.append({"environment": env, "platform": platform, "webview": " ".join(webviews), "mode": mode,
                                  "variant": v, "shape": shape, "bytes": n, **row})
             changed = len(set(winners)) > 1
@@ -121,15 +134,15 @@ def main():
             if not below:
                 continue
             worst = min(below, key=lambda cr: cr[1]["fetch-direct"])
-            losses = [f"{s}/{size_label(n)}" for (s, n), r in below if r["direct<fetch"] * 2 <= r["rounds"]]
-            still = [f"{s}/{size_label(n)}" for (s, n), r in above if r["direct<fetch"] * 2 > r["rounds"]]
+            losses = [f"{s}/{size_label(n)}" for (s, n), r in below if verdict(r) != "direct"]
+            still = [f"{s}/{size_label(n)}" for (s, n), r in above if verdict(r) == "direct"]
             cut_summary.append(f"| {env} | {platform} | {mode} | {v} | {len(below)} | "
-                               f"{worst[1]['fetch-direct']:+.2f} ({worst[0][0]}/{size_label(worst[0][1])}) | "
+                               f"{worst[1]['fetch-direct']:+.{digits(worst[1])}f} ({worst[0][0]}/{size_label(worst[0][1])}) | "
                                f"{', '.join(losses) or '—'} | {', '.join(still) or '—'} |")
 
     print("## 64 KiB cut per environment and variant\n")
     print("Cases are sizes with 8 KiB ≤ n < 64 KiB, which the proposed cut moves from `fetch` to eval.\n")
-    print("| Environment | Platform | Mode | Variant | Cases | Worst paired gain (ms) | Cases without a majority of eval wins | Sizes ≥ 64 KiB where eval still wins |")
+    print("| Environment | Platform | Mode | Variant | Cases | Worst paired gain (ms) | Cases where eval is not faster | Sizes ≥ 64 KiB where eval is still faster |")
     print("|---|---|---|---|---:|---|---|---|")
     for line in cut_summary:
         print(line)

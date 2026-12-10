@@ -70,7 +70,7 @@ Gains are median paired differences (`fetch − direct`). The initial sweep coll
 
 ## Comparing the 32 and 64 KiB cuts
 
-Android used optimized Rust. The larger cut covered 32 additional measured cases across eight environments. Direct delivery had a positive paired gain in all 32 and won most rounds in 31. On Windows the initial sweep measured four such cases (strings and record arrays at 32 and 48 KiB). Direct delivery won all three rounds in all four cases in both optimized builds. In unoptimized debug, three of those four cases favored fetch. [Android report](../android/README.md#why-64-kib)
+Android used optimized Rust. The larger cut covered 32 additional measured cases across eight environments. Direct delivery had a positive paired gain in all 32 and won most rounds in 31. On Windows the initial sweep measured four such cases (strings and record arrays at 32 and 48 KiB). Direct delivery won all three rounds in all four cases in both optimized builds. In unoptimized debug, fetch won a majority of rounds in two of those four cases (strings and records at 48 KiB). Records at 32 KiB had no majority: two of the three rounds tied. [Android report](../android/README.md#why-64-kib)
 
 A follow-up with the same release binary measured 2,400 sequential calls. The table shows the paired gain from direct delivery for the sizes that switch routes. Direct delivery won all three rounds in each cell.
 

@@ -70,7 +70,7 @@
 | 512 KiB | 14.80 | 10.70 | 10.40 | -4.05 | 0/3 | — |
 | 1 MiB | 26.95 | 15.10 | 15.10 | -11.35 | 0/3 | — |
 
-### Android UI thread and frames (median / max) · idle frame 11.1 ms
+### Android UI thread and frames (latency median / max, rAF median / max) · idle frame 11.1 ms
 
 | Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |
 |---|---|---|---:|---:|---:|
@@ -181,7 +181,7 @@
 | 512 KiB | 87.15 | 89.15 | 76.40 | 80.50 | -9.05 | 0/3 | 0/3 |
 | 1 MiB | 125.90 | 135.55 | 98.65 | 100.20 | -25.00 | 0/3 | 0/3 |
 
-### Android UI thread and frames (median / max) · idle frame 16.7 ms
+### Android UI thread and frames (latency median / max, rAF median / max) · idle frame 16.7 ms
 
 | Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |
 |---|---|---|---:|---:|---:|
@@ -259,7 +259,7 @@
 | 512 KiB | 13.37 | 14.80 | 14.95 | 1.22 | 3/3 | — |
 | 1 MiB | 26.04 | 24.03 | 24.28 | -2.03 | 0/3 | — |
 
-### Android UI thread and frames (median / max) · idle frame 17.0 ms
+### Android UI thread and frames (latency median / max, rAF median / max) · idle frame 17.0 ms
 
 | Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |
 |---|---|---|---:|---:|---:|
@@ -370,7 +370,7 @@
 | 512 KiB | 8.15 | 9.80 | 14.85 | 15.15 | 6.15 | 3/3 | 3/3 |
 | 1 MiB | 15.05 | 17.95 | 22.70 | 22.75 | 8.10 | 3/3 | 3/3 |
 
-### Android UI thread and frames (median / max) · idle frame 16.7 ms
+### Android UI thread and frames (latency median / max, rAF median / max) · idle frame 16.7 ms
 
 | Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |
 |---|---|---|---:|---:|---:|
@@ -448,7 +448,7 @@
 | 512 KiB | 10.95 | 12.85 | 8.55 | 8.70 | -1.90 | 0/3 | 0/3 |
 | 1 MiB | 27.35 | 30.25 | 15.35 | 14.30 | -12.45 | 0/3 | 0/3 |
 
-### Android UI thread and frames (median / max) · idle frame 16.7 ms
+### Android UI thread and frames (latency median / max, rAF median / max) · idle frame 16.7 ms
 
 | Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |
 |---|---|---|---:|---:|---:|
@@ -526,7 +526,7 @@
 | 512 KiB | 16.05 | 14.75 | 9.35 | 8.15 | -4.65 | 0/3 | 0/3 |
 | 1 MiB | 29.70 | 27.15 | 14.05 | 13.40 | -14.50 | 0/3 | 0/3 |
 
-### Android UI thread and frames (median / max) · idle frame 16.7 ms
+### Android UI thread and frames (latency median / max, rAF median / max) · idle frame 16.7 ms
 
 | Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |
 |---|---|---|---:|---:|---:|
@@ -604,7 +604,7 @@
 | 512 KiB | 13.00 | 14.55 | 8.55 | 8.45 | -5.15 | 0/3 | 0/3 |
 | 1 MiB | 26.00 | 28.15 | 13.65 | 14.80 | -11.90 | 0/3 | 0/3 |
 
-### Android UI thread and frames (median / max) · idle frame 16.7 ms
+### Android UI thread and frames (latency median / max, rAF median / max) · idle frame 16.7 ms
 
 | Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |
 |---|---|---|---:|---:|---:|
@@ -682,7 +682,7 @@
 | 512 KiB | 16.75 | 17.80 | 6.90 | 6.90 | -9.20 | 0/3 | 0/3 |
 | 1 MiB | 29.05 | 29.60 | 11.00 | 10.90 | -17.20 | 0/3 | 0/3 |
 
-### Android UI thread and frames (median / max) · idle frame 16.7 ms
+### Android UI thread and frames (latency median / max, rAF median / max) · idle frame 16.7 ms
 
 | Shape | Size | Route | Latency ms | Longest Looper message ms | Longest rAF interval ms |
 |---|---|---|---:|---:|---:|
@@ -951,7 +951,7 @@ A case is one environment × shape × measured size where `8,192 ≤ n < cut` in
 
 ### `direct` vs `fetch` · environments: realme, galaxy, api27, api29, api31, api33, api35, api36
 
-| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases without a majority of round wins |
+| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases where `direct` is not faster |
 |---|---:|---:|---:|---|
 | 16 KiB | 32 | 3.05 | 1.65 (api36/str/8 KiB) | — |
 | 32 KiB | 64 | 2.86 | 1.20 (api36/rows/24 KiB) | — |
@@ -962,7 +962,7 @@ A case is one environment × shape × measured size where `8,192 ≤ n < cut` in
 
 ### `parse` vs `fetch` · environments: realme-parse, galaxy, api27-parse, api29, api31, api33, api35, api36
 
-| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases without a majority of round wins |
+| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases where `parse` is not faster |
 |---|---:|---:|---:|---|
 | 16 KiB | 32 | 3.02 | 1.75 (api36/str/8 KiB) | — |
 | 32 KiB | 64 | 3.14 | 1.40 (api36/rows/24 KiB) | — |

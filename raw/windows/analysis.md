@@ -12,7 +12,7 @@ Logs: `win11-4800h-debug.log`, `win11-4800h-debug-opt.log`, `win11-4800h-release
 | rows | 12 KiB | 2.80 / 4.40 · +1.60 · 3/3 | 2.50 / 5.10 · +2.40 · 3/3 | 2.50 / 5.05 · +2.20 · 3/3 | eval |
 | rows | 16 KiB | 3.25 / 4.60 · +1.35 · 3/3 | 2.45 / 4.60 · +2.00 · 3/3 | 2.55 / 4.60 · +2.10 · 3/3 | eval |
 | rows | 24 KiB | 4.30 / 5.10 · +0.85 · 3/3 | 2.80 / 4.80 · +1.90 · 3/3 | 3.00 / 4.80 · +1.85 · 3/3 | eval |
-| rows | 32 KiB | 6.00 / 5.90 · -0.10 · 0/3 | 3.10 / 4.85 · +1.60 · 3/3 | 3.50 / 5.35 · +1.85 · 3/3 | **changes**: fetch, eval, eval |
+| rows | 32 KiB | 6.00 / 5.90 · -0.10 · 0/3 | 3.10 / 4.85 · +1.60 · 3/3 | 3.50 / 5.35 · +1.85 · 3/3 | **changes**: no majority, eval, eval |
 | rows | 48 KiB | 8.30 / 6.50 · -1.20 · 0/3 | 4.00 / 5.20 · +1.10 · 3/3 | 4.30 / 5.60 · +1.20 · 3/3 | **changes**: fetch, eval, eval |
 | rows | 64 KiB | 10.05 / 7.60 · -2.30 · 0/3 | 4.85 / 5.50 · +0.65 · 3/3 | 5.20 / 6.15 · +0.85 · 3/3 | **changes**: fetch, eval, eval |
 | rows | 96 KiB | 14.80 / 9.85 · -4.80 · 0/3 | 6.70 / 6.15 · -0.50 · 0/3 | 6.85 / 6.80 · -0.40 · 0/3 | fetch |
@@ -31,7 +31,7 @@ Logs: `win11-4800h-debug.log`, `win11-4800h-debug-opt.log`, `win11-4800h-release
 
 Cases are sizes with 8 KiB ≤ n < 64 KiB, which the proposed cut moves from `fetch` to eval.
 
-| Environment | Platform | Mode | Variant | Cases | Worst paired gain (ms) | Cases without a majority of eval wins | Sizes ≥ 64 KiB where eval still wins |
+| Environment | Platform | Mode | Variant | Cases | Worst paired gain (ms) | Cases where eval is not faster | Sizes ≥ 64 KiB where eval is still faster |
 |---|---|---|---|---:|---|---|---|
 | win11-4800h | windows | channel | debug | 12 | -1.20 (rows/48 KiB) | rows/32 KiB, rows/48 KiB, str/48 KiB | — |
 | win11-4800h | windows | channel | debug-opt | 12 | +1.10 (rows/48 KiB) | — | rows/64 KiB, str/64 KiB, str/96 KiB, str/128 KiB |
@@ -39,7 +39,7 @@ Cases are sizes with 8 KiB ≤ n < 64 KiB, which the proposed cut moves from `fe
 
 ## Where the variant changes the faster route
 
-- win11-4800h/channel/rows/32 KiB: debug fetch, debug-opt eval, release eval
+- win11-4800h/channel/rows/32 KiB: debug no majority, debug-opt eval, release eval
 - win11-4800h/channel/rows/48 KiB: debug fetch, debug-opt eval, release eval
 - win11-4800h/channel/rows/64 KiB: debug fetch, debug-opt eval, release eval
 - win11-4800h/channel/str/48 KiB: debug fetch, debug-opt eval, release eval
