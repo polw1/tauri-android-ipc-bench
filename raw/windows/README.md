@@ -85,6 +85,10 @@ With the main-thread CSS animation running at 32, 48 and 64 KiB, all 720 measure
 
 Spaced calls were a smaller effect here than on the realme. For 16 KiB strings on Windows, median release fetch latency was 5.35 ms in the initial back-to-back sweep and 6.85 ms across six calls spaced by 6.5 seconds. On the realme the corresponding values were 6.0 and 35.5 ms. Both thresholds use direct delivery at 16 KiB. [Windows follow-up log](compare/win11-4800h-release-compare.log)
 
+## Provenance
+
+The harness hashes the app sources as checked out on Windows, with CRLF line endings. The earlier profile, boundary and comparison logs (`sources_sha256` `6fced2de4bb1…`) match commit `f59c1db`. The full-study logs (`a33c62f04c4b…`) match commit `929e46b`. Their `DEVICE` lines name `f59c1db` with uncommitted changes, because they were collected before that commit.
+
 ## Reproduce
 
 From the repository root in PowerShell, run `py run_windows.py`. The launcher performs setup, builds both optimized profiles, runs all three phases, verifies the six logs and prints the paths to the Markdown report and CSV in a new directory under `raw-profiles/windows/`.

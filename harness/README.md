@@ -122,6 +122,14 @@ python3 cutsweep.py check ../raw-profiles/*.log
 
 Use `--phases full,lt,ltanim` to reproduce the complete Android test schedule. The `full` phase uses 14 payload sizes from 8 KiB to 1 MiB, four routes, the large-payload frame sweep and spaced calls. The two remaining phases measure per-call blocking at 32 and 64 KiB with CSS off and on. The Windows commands and results are in the [Windows study](../raw/windows/README.md).
 
+### Memory over long runs (macOS)
+
+```bash
+python3 memprobe.py --variant release --route direct --shape rows --size 65536 --gib 2 --out ../raw-profiles/memory --label mac-direct-rows-64k
+```
+
+`memprobe.py` runs the macOS binary with one route, shape and size until the given volume of JSON has been delivered. Every 0.5 s it samples `phys_footprint` of the app and of the WebKit GPU, WebContent and Networking processes started for it. After `DONE` it keeps sampling the idle page for `--hold` seconds, 15 by default. It writes `<label>.mem.json` with the samples and a summary, including the growth in MiB per GiB delivered, and `<label>.bench.txt` with the app log. iOS does not expose WebContent memory to the host. There, run long single-route `cutsweep.py run` passes and count `WEBVIEW_RESUME` lines, as in the [iPhone study](../raw/ios/README.md#memory).
+
 ## Analysis
 
 `profiles.py` checks every log again, lists the excluded ones and prints, per environment, mode, shape and size:
@@ -135,6 +143,6 @@ Use `--phases full,lt,ltanim` to reproduce the complete Android test schedule. T
 
 - `lib.rs`, `main.rs`, `build.rs`, `bench.ts`, `MainActivity.kt`, `capabilities.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, `cutsweep-rules.pro` (R8 keep rule for the Android JavaScript interface)
 - `tauri-bench.patch`: runtime-adjustable cut, optional `format_raw` delivery, CORS preflight fix
-- `cutsweep.py`: setup, build, run, matrix, check. `profiles.py`, `analyze.py`: analysis
+- `cutsweep.py`: setup, build, run, matrix, check. `profiles.py`, `analyze.py`: analysis. `memprobe.py`: WebKit memory on macOS
 
-The logs in `../raw/` were collected with the scripts of commit `d9c0069` (`setup.sh`, `build.sh`, `run.py`, `run-matrix.sh`), which `cutsweep.py` replaces.
+The Android logs in `../raw/android/` were collected with the scripts of commit `d9c0069` (`setup.sh`, `build.sh`, `run.py`, `run-matrix.sh`), which `cutsweep.py` replaces. Logs written by `cutsweep.py` record the harness commit and `sources_sha256`, a hash of the app sources as checked out. A Windows checkout with CRLF line endings therefore hashes differently from the same commit on macOS. Each study README names the commit that matches its hash.
