@@ -359,7 +359,8 @@ async function longTasks() {
       for (const e of list.getEntries()) tasks.push({start: e.startTime, end: e.startTime + e.duration});
     });
     observer.observe({entryTypes: ['longtask']});
-    longtaskSupported = true;
+    // WebKit can ignore an unsupported entry type without throwing.
+    longtaskSupported = PerformanceObserver.supportedEntryTypes?.includes('longtask') ?? true;
   } catch { /* sem suporte */ }
 
   // Message loop: the largest gap between ticks is the longest task that ran on the JS thread in between.
