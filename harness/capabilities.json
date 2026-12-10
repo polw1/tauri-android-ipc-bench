@@ -3,5 +3,9 @@
   "windows": ["main"],
   "local": true,
   "remote": { "urls": ["about:*"] },
-  "permissions": ["allow-set-cut", "allow-set-parse", "allow-payload", "allow-payload-raw"]
+  "permissions": [
+    "allow-set-cut", "allow-set-parse", "allow-payload", "allow-payload-raw",
+    "allow-payload-channel", "allow-payload-channel-raw",
+    "allow-bench-config", "allow-bench-log", "allow-bench-exit"
+  ]
 }

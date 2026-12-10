@@ -1,20 +1,30 @@
-// Sweep of Tauri's IPC direct-delivery cut on Android.
-// Bundled with esbuild (target chrome61).
+// Sweep of Tauri's IPC direct-delivery cut (Android, Windows, macOS, iOS, Linux).
+// Bundled with esbuild (target chrome61; WebKitGTK, WKWebView and WebView2 support the same syntax).
+
+interface AndroidBridge {
+  config(): string; uiMonitor(on: boolean): void; uiReset(): void; uiMaxUs(): number;
+}
 
 declare global {
   interface Window {
-    CutBench: {
-      config(): string; log(message: string): void;
-      uiMonitor(on: boolean): void; uiReset(): void; uiMaxUs(): number;
+    // Android only (MainActivity.kt): intent extras and the main Looper monitor.
+    CutBench?: AndroidBridge;
+    __TAURI_INTERNALS__: {
+      invoke(cmd: string, args?: unknown): Promise<any>;
+      transformCallback(callback: (data: any) => void, once?: boolean): number;
+      unregisterCallback(id: number): void;
     };
-    __TAURI_INTERNALS__: {invoke(cmd: string, args?: unknown): Promise<any>};
   }
 }
 
 type Route = 'direct' | 'parse' | 'fetch' | 'binary';
 type Shape = 'str' | 'rows';
+// invoke: the command response, which only Android delivers through the cut.
+// channel: tauri::ipc::Channel::send, which applies the cut on every platform.
+type Mode = 'invoke' | 'channel';
 
 const DEFAULT_CUT = 8192;
+const RAW_CUT = 1024;
 const HIGH_CUT = 1 << 22;
 const status = document.querySelector('#status')!;
 const decoder = new TextDecoder();
@@ -27,7 +37,7 @@ function fail(message: string): never {
 
 async function bridge() {
   for (let i = 0; i < 100; i++) {
-    if (window.CutBench && window.__TAURI_INTERNALS__) return;
+    if (window.__TAURI_INTERNALS__) return;
     await wait(50);
   }
   if (!sessionStorage.getItem('reloaded')) {
@@ -52,27 +62,51 @@ async function ipcReady() {
   }
 }
 
-let B: Window['CutBench'];
+// Without the Android bridge the Looper columns are -1.
+const noBridge: AndroidBridge = {config: () => '{}', uiMonitor() {}, uiReset() {}, uiMaxUs: () => -1};
+let B: AndroidBridge = noBridge;
+let build: Record<string, any>;
 let env: Record<string, any>;
 let cfg: ReturnType<typeof readConfig>;
 const list = (key: string, fallback: string) => String(env[key] ?? fallback).split(',').filter(Boolean);
-const readConfig = () => ({
-  sizes: list('sizes', '8192,12288,16384,24576,32768,49152,65536,98304,131072,196608,262144,393216,524288,1048576').map(Number),
-  shapes: list('shapes', 'str,rows') as Shape[],
-  routes: list('routes', 'direct,parse,fetch,binary') as Route[],
-  rounds: Number(env.rounds ?? 3),
-  iters: Number(env.iters ?? 40),
-  warm: Number(env.warm ?? 5),
-  ui: env.ui !== '0',
-  sparse: env.sparse !== '0',
-  lt: env.lt === '1',
-  ltSizes: list('ltSizes', '32768,65536').map(Number),
-  ltRounds: Number(env.ltRounds ?? 3),
-  ltIters: Number(env.ltIters ?? 20),
-  ltAnim: env.ltAnim === '1',
-});
+const readConfig = () => {
+  const android = build.os === 'android';
+  const resolution = timerResolution();
+  const mode = String(env.mode ?? (android ? 'invoke' : 'channel')) as Mode;
+  return {
+    mode,
+    sizes: list('sizes', '8192,12288,16384,24576,32768,49152,65536,98304,131072,196608,262144,393216,524288,1048576').map(Number),
+    shapes: list('shapes', 'str,rows') as Shape[],
+    routes: list('routes', mode === 'invoke' ? 'direct,parse,fetch,binary' : 'direct,fetch,binary') as Route[],
+    rounds: Number(env.rounds ?? 3),
+    iters: Number(env.iters ?? 40),
+    warm: Number(env.warm ?? 5),
+    ui: env.ui ? env.ui !== '0' : android,
+    sparse: env.sparse ? env.sparse !== '0' : android,
+    lt: env.lt === '1',
+    ltSizes: list('ltSizes', '32768,65536').map(Number),
+    ltRounds: Number(env.ltRounds ?? 3),
+    ltIters: Number(env.ltIters ?? 20),
+    ltAnim: env.ltAnim === '1',
+    exit: env.exit === '1',
+    timerMs: resolution,
+    batch: Number(env.batch ?? (resolution > 0.5 ? 10 : 1)),
+  };
+};
 const invoke = (cmd: string, args?: unknown) => window.__TAURI_INTERNALS__.invoke(cmd, args);
-const log = (tag: string, data: unknown) => B.log(tag + ' ' + JSON.stringify(data));
+
+// Log lines are buffered and written by `bench_log` between measurements (after each round), never
+// inside a timed interval. The first batch truncates the file.
+let pending: string[] = [];
+let started = false;
+const log = (tag: string, data: unknown) => { pending.push(tag + ' ' + JSON.stringify(data)); };
+async function flush() {
+  if (!pending.length) return;
+  const lines = pending.join('\n') + '\n';
+  pending = [];
+  await invoke('bench_log', {lines, start: !started});
+  started = true;
+}
 
 let fetches = 0;
 const originalFetch = window.fetch;
@@ -101,18 +135,45 @@ async function prepare(route: Route) {
   }
 }
 
+// The command's own response (null) arrives separately from the channel message. The timer stops at the
+// message; `settle()` waits for the response outside the timed interval, so calls never overlap.
+let inFlight: Promise<unknown> = Promise.resolve();
+const settle = () => inFlight;
+
+function channelCall(cmd: string, args: Record<string, unknown>): Promise<any> {
+  const T = window.__TAURI_INTERNALS__;
+  return new Promise((resolve, reject) => {
+    let message = false;
+    let end = false;
+    // Rust sends the message, then `{end: true}` when the Channel is dropped. On the fetch path the
+    // message can arrive after the end marker, so the callback is removed only after both.
+    const id = T.transformCallback((data: any) => {
+      if (data && data.end) {
+        end = true;
+      } else {
+        message = true;
+        resolve(data.message);
+      }
+      if (message && end) T.unregisterCallback(id);
+    });
+    inFlight = T.invoke(cmd, {...args, channel: '__CHANNEL__:' + id}).then(() => undefined, error => {
+      T.unregisterCallback(id);
+      reject(error);
+    });
+  });
+}
+
 async function call(route: Route, shape: Shape, n: number, seed: number) {
-  switch (route) {
-    case 'direct':
-    case 'parse':
-    case 'fetch':
-      return invoke('payload', {shape, n, seed});
-    case 'binary': {
-      const buffer = await invoke('payload_raw', {shape, n, seed});
-      if (!(buffer instanceof ArrayBuffer)) fail('binary: not an ArrayBuffer');
-      return JSON.parse(decoder.decode(buffer));
-    }
+  const binary = route === 'binary';
+  let value: any;
+  if (cfg.mode === 'channel') {
+    value = await channelCall(binary ? 'payload_channel_raw' : 'payload_channel', {shape, n, seed});
+  } else {
+    value = await invoke(binary ? 'payload_raw' : 'payload', {shape, n, seed});
   }
+  if (!binary) return value;
+  if (!(value instanceof ArrayBuffer)) fail('binary: not an ArrayBuffer');
+  return JSON.parse(decoder.decode(value));
 }
 
 function check(value: any, shape: Shape, n: number, seed: number) {
@@ -131,14 +192,39 @@ function check(value: any, shape: Shape, n: number, seed: number) {
 }
 
 let seed = 1;
-async function timed(route: Route, shape: Shape, n: number) {
+let samples = 0;
+// batch=1: one call, the timer stops at the delivered object. batch=K (WebKit, whose performance.now() has
+// 1 ms resolution): K complete sequential calls, each waiting for its command response, and the mean per call.
+async function timed(route: Route, shape: Shape, n: number, batch = 1) {
   await prepare(route);
-  const s = seed++;
+  const seeds: number[] = [];
+  const values: any[] = [];
+  for (let k = 0; k < batch; k++) seeds.push(seed++);
   const start = performance.now();
-  const value = await call(route, shape, n, s);
-  const ms = performance.now() - start;
-  check(value, shape, n, s);
+  if (batch === 1) {
+    values.push(await call(route, shape, n, seeds[0]));
+  } else {
+    for (const s of seeds) {
+      values.push(await call(route, shape, n, s));
+      await settle();
+    }
+  }
+  const ms = (performance.now() - start) / batch;
+  await settle();
+  for (let k = 0; k < batch; k++) check(values[k], shape, n, seeds[k]);
   return ms;
+}
+
+// Smallest observable step of performance.now(): ~0.1 ms in Chromium, 1 ms in WebKit.
+function timerResolution() {
+  let min = Infinity;
+  for (let i = 0; i < 20; i++) {
+    const a = performance.now();
+    let b = a;
+    while (b === a) b = performance.now();
+    min = Math.min(min, b - a);
+  }
+  return round3(min);
 }
 
 // WebView 61 (API 27) has neither Object.fromEntries nor Array.prototype.flatMap.
@@ -162,7 +248,8 @@ async function routeCheck() {
     const before = fetches;
     await timed(route, shape, n);
     const used = fetches - before;
-    const expected = route === 'direct' || route === 'parse' || (route === 'fetch' && n < DEFAULT_CUT) ? 0 : 1;
+    const expected = route === 'direct' || route === 'parse' || (route === 'fetch' && n < DEFAULT_CUT) ||
+      (route === 'binary' && n < RAW_CUT) ? 0 : 1;
     log('ROUTE', {route, shape, n, fetches: used});
     if (used !== expected) fail(`route ${route}/${shape}/${n}: fetches=${used}`);
   }
@@ -180,14 +267,18 @@ async function latency() {
       for (let i = -cfg.warm; i < cfg.iters; i++) {
         const order = rotate(cfg.routes, i + cfg.warm + round);
         for (const route of order) {
-          const ms = await timed(route, shape, n);
-          if (i >= 0) times[route].push(round3(ms));
+          const ms = await timed(route, shape, n, cfg.batch);
+          if (i >= 0) {
+            times[route].push(cfg.batch > 1 ? Math.round(ms * 1e4) / 1e4 : round3(ms));
+            samples++;
+          }
         }
         if (i >= 0) first.push(order[0]);
       }
       log('LAT', {round, shape, n, times, first});
     }
-    log('ROUND_DONE', {round});
+    log('ROUND_DONE', {round, samples});
+    await flush();
   }
 }
 
@@ -221,6 +312,7 @@ async function uiCost() {
             const ms = performance.now() - start;
             const mainUs = B.uiMaxUs();
             const after = await frame();
+            await settle();
             const window_ = frames.filter(t => t >= last && t <= after);
             let raf = 0;
             for (let k = 1; k < window_.length; k++) raf = Math.max(raf, window_[k] - window_[k - 1]);
@@ -229,6 +321,7 @@ async function uiCost() {
           }
         }
         log('UI', {shape, n, rows});
+        await flush();
       }
     }
   } finally {
@@ -343,6 +436,7 @@ async function longTasks() {
             const ms = performance.now() - start;
             const mainUs = B.uiMaxUs();
             const after = await frame();
+            await settle();
             const jsMaxMs = maxGap;
             const window_ = frames.filter(t => t >= last && t <= after);
             let rafMaxMs = 0;
@@ -375,6 +469,7 @@ async function longTasks() {
             longTaskMaxMs: round3(hits.reduce((m, t) => Math.max(m, t.end - t.start), 0))};
   });
   for (let k = 0; k < rows.length; k += 40) log('LT', {rows: rows.slice(k, k + 40)});
+  await flush();
   stage?.remove();
   log('LT_IDLE', {frameMs: round3(frameMs), jsMaxMs: idleGaps, longtaskSupported, longTasksTotal: tasks.length,
                  cssAnimation: cfg.ltAnim, animMoving});
@@ -393,28 +488,50 @@ async function sparse() {
       }
     }
     log('SPARSE', {n, times});
+    await flush();
   }
+}
+
+async function androidBridge() {
+  for (let i = 0; i < 100 && !window.CutBench; i++) await wait(50);
+  return window.CutBench ?? fail('CutBench bridge missing');
 }
 
 async function main() {
   await bridge();
-  B = window.CutBench;
-  env = JSON.parse(B.config());
-  cfg = readConfig();
   const retries = await ipcReady();
-  log('ENV', {...env, userAgent: navigator.userAgent, cfg, aclRetries: retries});
+  build = await invoke('bench_config');
+  if (build.os === 'android') B = await androidBridge();
+  const extras = JSON.parse(B.config());
+  // Launch arguments (desktop, iOS) or intent extras (Android).
+  env = {...build.args, ...extras};
+  cfg = readConfig();
+  const profile = {...build};
+  delete profile.args;
+  log('ENV', {...env, build: profile, run: env.run ?? null, userAgent: navigator.userAgent, cfg, aclRetries: retries});
+  await flush();
+  if (cfg.mode === 'invoke' && build.os !== 'android') {
+    fail(`mode=invoke: on ${build.os} invoke responses do not go through the JSON cut; use mode=channel`);
+  }
+  if (cfg.mode === 'channel' && cfg.routes.includes('parse')) fail('route parse exists only in mode=invoke');
   await routeCheck();
   log('ROUTES_OK', {});
+  await flush();
   if (cfg.rounds > 0) await latency();
   if (cfg.ui) await uiCost();
   if (cfg.sparse) await sparse();
   if (cfg.lt) await longTasks();
   await prepare('fetch');
-  log('DONE', {calls: seed - 1});
+  log('DONE', {calls: seed - 1, samples, run: env.run ?? null});
+  await flush();
   status.textContent = 'done';
 }
 
-main().catch((error: any) => {
-  try { log('FAILED', {error: String(error?.stack ?? error)}); } catch { /* sem ponte */ }
+main().then(() => 0, async (error: any) => {
   status.textContent = 'failed: ' + error;
+  log('FAILED', {error: String(error?.stack ?? error), run: env?.run ?? null});
+  try { await flush(); } catch { /* sem IPC */ }
+  return 1;
+}).then(code => {
+  if (cfg ? cfg.exit : build?.args?.exit === '1') invoke('bench_exit', {code});
 });

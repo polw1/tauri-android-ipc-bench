@@ -1,0 +1,130 @@
+# Harness: build variants and other WebViews
+
+`cutsweep.py` builds and runs the benchmark app on Android, Windows (WebView2), macOS and iOS (WKWebView) and Linux (WebKitGTK), in three build variants from the same sources:
+
+| Variant | Cargo profile | Notes |
+|---|---|---|
+| `debug` | `dev` as is: opt-level 0, debug assertions on | what `tauri android build --debug` / `tauri build --debug` produce by default |
+| `debug-opt` | `dev` with `CARGO_PROFILE_DEV_OPT_LEVEL=3`, `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false`, `CARGO_PROFILE_DEV_OVERFLOW_CHECKS=false` | the setting of the delivered Android data (it was `[profile.dev]` in `Cargo.toml`, now removed) |
+| `release` | `release` | Android: release APK signed with a throwaway key, not debuggable. iOS: Release configuration, development-signed |
+
+Only `debug-opt` gets the `CARGO_PROFILE_DEV_*` variables. Any `CARGO_PROFILE_*` already set in the shell is dropped.
+
+## What is checked
+
+- **Build** (`build/out/<platform>-<variant>/build.json`): command, profile variables, harness git commit and dirty flag, hash of the sources, `rustc`/`cargo`/`node` versions, artifact SHA-256 and a build id. Android builds also record whether the APK is `debuggable`, and the build fails if that doesn't match the variant.
+- **Binary**: the app reports Cargo's `PROFILE`, `OPT_LEVEL` and `DEBUG`, `cfg!(debug_assertions)`, the variant and build id it was compiled with, the WebView version, and the devtools state: `compiled_out` without debug assertions, `open: true/false` on desktop debug builds, `not_verified` on Android and iOS debug builds, where wry cannot report it. On Android the runner also records whether the installed package is `DEBUGGABLE` (checked before the first sample) and whether the WebView devtools socket exists. Keep the inspector closed.
+- **Run**: each run gets a run id. The runner deletes the previous log before launching. The app writes the log through the `bench_log` command, in one batch after each round and never inside a timed interval. At the end the runner checks the run id, the variant, the profile values, the `DONE` line and the sample count. A run that fails a check is saved as `<label>.rejected.log`, and the command exits with status 1.
+
+Logs go to `../raw-profiles/` by default. Each starts with a `DEVICE` line holding the build record, the device and the check result.
+
+## Two delivery modes
+
+The JSON cut (`MAX_JSON_DIRECT_EXECUTE_THRESHOLD`) is applied in two places in Tauri 2.13.0:
+- **Invoke responses** go through `Channel::from_callback_fn` only when the response travels over `postMessage`. That is the case on Android, where the custom protocol cannot read request bodies. Windows and Linux return invoke responses in the body of the `ipc://` request. macOS and iOS always eval JSON responses (`ipc/protocol.rs:369–389`). On those platforms the cut does not touch `invoke`.
+- **`tauri::ipc::Channel::send`** (`JavaScriptChannelId::channel_on`, `ipc/channel.rs:293–325`) applies the cut on every platform.
+
+So `bench.ts` has `mode=invoke` (default on Android, the mode of the delivered data) and `mode=channel` (default elsewhere). In channel mode the commands `payload_channel` / `payload_channel_raw` send the same bytes through a `Channel`. The routes are `direct` (cut above n, eval), `fetch` (default 8,192 cut, channel fetch) and `binary` (`Response` through the channel). The route check counts channel fetches before timing, as before. The `parse` route exists only in invoke mode.
+
+**Timer resolution.** WebKit (WKWebView, WebKitGTK) rounds `performance.now()` to 1 ms. When the measured resolution is above 0.5 ms, each timed value is the mean of `batch=10` complete sequential calls. Chromium (Android, WebView2) keeps `batch=1`. The resolution and batch size are recorded in `ENV.cfg` (`timerMs`, `batch`). Pass `batch=N` to override it.
+
+## Requirements
+
+All platforms need Python 3.9+, Node.js 18+ with npm, Rust (rustup) and network access for the first `setup`. `setup` installs `@tauri-apps/cli` 2.13.0 and `esbuild` into `build/node_modules`, downloads `tauri-2.13.0.crate` from crates.io (SHA-256 checked) and applies `tauri-bench.patch`.
+
+| Platform | Extra requirements |
+|---|---|
+| Android | Android SDK (`ANDROID_HOME`, with build-tools and platform-tools), NDK (`NDK_HOME`, or the newest under `$ANDROID_HOME/ndk`), JDK 17+ (`JAVA_HOME`), `rustup target add aarch64-linux-android x86_64-linux-android` |
+| Windows | Visual Studio Build Tools (C++ workload), WebView2 Runtime (preinstalled on Windows 10/11) |
+| macOS | Xcode command line tools |
+| iOS | macOS with Xcode, `rustup target add aarch64-apple-ios` (simulator: `aarch64-apple-ios-sim` or `x86_64-apple-ios`). For a device: an Apple development team in `APPLE_DEVELOPMENT_TEAM`, the device paired and in Developer Mode |
+| Linux | `webkit2gtk-4.1` and the other [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#linux), a graphical session |
+
+## Running
+
+Run the commands from this folder (`harness/`). On Windows use `py` instead of `python3`.
+
+```bash
+python3 cutsweep.py setup --platform <android|windows|macos|ios|linux>
+python3 cutsweep.py matrix --platform <platform> --build --label <device-name> [target]
+python3 profiles.py ../raw-profiles --csv ../raw-profiles/summary.csv > ../raw-profiles/analysis.md
+```
+
+`matrix --build` first builds `debug`, `debug-opt` and `release`, so no compilation overlaps a measurement. It then runs the latency sweep once per variant: 8–128 KiB, `str` and `rows`, 3 paired rounds of 5 warm-up and 40 timed iterations. Logs are named `<label>-<variant>.log`.
+
+### Android (realme pilot)
+
+```bash
+export ANDROID_HOME=~/Android/Sdk JAVA_HOME=/path/to/jdk17+
+python3 cutsweep.py setup --platform android
+python3 cutsweep.py matrix --platform android --build --serial <serial> --label realme
+# optional: the same sizes through Channel::send
+python3 cutsweep.py matrix --platform android --serial <serial> --label realme-channel mode=channel
+```
+
+The log lives in `getExternalFilesDir(DIRECTORY_DOCUMENTS)/cutsweep/cutsweep.log` (`/sdcard/Android/data/com.pdc.cutsweep/files/Documents/...`). It is read with `adb shell cat` / `adb pull`, which also works for the non-debuggable release build. Each run uninstalls the app first, because debug and release builds are signed with different keys. Before and after each run, check the thermal status recorded in the header.
+
+### Windows (WebView2)
+
+```powershell
+py cutsweep.py setup --platform windows
+py cutsweep.py matrix --platform windows --build --label win-<machine>
+```
+
+The three variants need several GB of free disk for `build\src-tauri\target`; the debug ones are the largest because of their PDBs. Keep the build directory outside `%TEMP%`. When disk space runs low, Windows Storage Sense deletes files with old timestamps there, which includes npm and crate files. `setup` refreshes those timestamps and repairs the build directory when files are missing.
+
+### macOS (WKWebView)
+
+```bash
+python3 cutsweep.py setup --platform macos
+python3 cutsweep.py matrix --platform macos --build --label mac-<machine>
+```
+
+On desktop, the binary runs with `log=<file> exit=1` plus the benchmark settings, and it quits by itself at the end. **Keep the window visible and in front** during the run: occluded or minimized windows can throttle timers.
+
+### iOS (WKWebView, separate from macOS)
+
+```bash
+export APPLE_DEVELOPMENT_TEAM=<team id>
+python3 cutsweep.py setup --platform ios
+xcrun devicectl list devices                     # device UDID
+python3 cutsweep.py matrix --platform ios --build --device <UDID> --label iphone-<model>
+# simulator (absolute times reflect the Mac; `tauri ios build` still needs the signing team here):
+python3 cutsweep.py matrix --platform ios --ios-target aarch64-sim --build --simulator "iPhone 16" --label ios-sim
+```
+
+Launch settings go to the app as `key=value` process arguments (`devicectl device process launch … key=value`). The log is copied from the app's data container (`Documents/cutsweep/cutsweep.log`) with `xcrun devicectl device copy from`. Keep the device unlocked with the app in front.
+
+### Linux (WebKitGTK)
+
+```bash
+python3 cutsweep.py setup --platform linux
+python3 cutsweep.py matrix --platform linux --build --label linux-<machine>
+```
+
+### Single runs, settings and re-checks
+
+```bash
+python3 cutsweep.py build --platform android --variant release
+python3 cutsweep.py run --platform android --variant release --serial <serial> --label realme-release rounds=1 iters=5
+python3 cutsweep.py check ../raw-profiles/*.log
+```
+
+`key=value` settings (see `readConfig` in `bench.ts`): `mode`, `sizes`, `shapes`, `routes`, `rounds`, `iters`, `warm`, `batch`, `ui`, `sparse`, `lt`, `ltAnim`, `ltSizes`, `ltRounds`, `ltIters`. `matrix --phases latency,lt,ltanim` adds the UI-blocking passes. The Android Looper column is `-1` on other platforms. `--repeat N` repeats the matrix and rotates the variant order.
+
+## Analysis
+
+`profiles.py` checks every log again, lists the excluded ones and prints, per environment, mode, shape and size:
+- the eval and `fetch` medians, the paired `fetch − direct` difference and the rounds won by eval, for each variant;
+- the rows where the variant changes the faster route;
+- a 64 KiB cut summary per environment and variant: the worst paired gain below 64 KiB, the cases without a majority of eval wins, and the sizes ≥ 64 KiB where eval still wins.
+
+`analyze.py` is the analysis of the delivered Android logs in `../raw/`.
+
+## Files
+
+- `lib.rs`, `main.rs`, `build.rs`, `bench.ts`, `MainActivity.kt`, `capabilities.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, `cutsweep-rules.pro` (R8 keep rule for the Android JavaScript interface)
+- `tauri-bench.patch`: runtime-adjustable cut, optional `format_raw` delivery, CORS preflight fix
+- `cutsweep.py`: setup, build, run, matrix, check. `profiles.py`, `analyze.py`: analysis
+
+The logs in `../raw/` were collected with the scripts of commit `d9c0069` (`setup.sh`, `build.sh`, `run.py`, `run-matrix.sh`), which `cutsweep.py` replaces.

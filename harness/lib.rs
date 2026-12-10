@@ -1,15 +1,23 @@
-// Benchmark of Tauri's JSON direct-delivery cut on Android.
+// Benchmark of Tauri's JSON direct-delivery cut.
 //
-// Every route delivers the same JSON text, with an exact serialized size:
+// Every route delivers the same JSON text, with an exact serialized size.
+// mode=invoke (the command response; only Android sends it through the cut):
 //   direct -> `payload` with the cut above n (eval of the JSON as a JS literal)
 //   parse  -> like direct, but the eval uses JSON.parse('...') (Tauri's format_raw)
 //   fetch  -> `payload` with the default 8,192-byte cut (channel fetch)
 //   binary -> `payload_raw`, the same bytes as a `tauri::ipc::Response` (channel fetch)
-use std::collections::HashMap;
+// mode=channel (`tauri::ipc::Channel::send`, which applies the cut on every platform):
+//   direct -> `payload_channel` with the cut above n (eval)
+//   fetch  -> `payload_channel` with the default cut (channel fetch)
+//   binary -> `payload_channel_raw` (channel fetch from 1,024 bytes)
+use std::collections::{BTreeMap, HashMap};
+use std::io::Write;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
-use serde_json::value::RawValue;
-use tauri::ipc::Response;
+use serde_json::{json, value::RawValue, Value};
+use tauri::ipc::{Channel, Response};
+use tauri::{AppHandle, Manager, Webview};
 
 const MAX_BYTES: usize = 1 << 20;
 const SEED_LEN: usize = 8;
@@ -76,6 +84,12 @@ fn bytes_for(shape: &str, n: usize, seed: u32) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+fn raw_json(shape: &str, n: usize, seed: u32) -> Result<Box<RawValue>, String> {
+    let bytes = bytes_for(shape, n, seed)?;
+    // The text is already valid JSON. RawValue keeps the exact size in the response.
+    RawValue::from_string(String::from_utf8(bytes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn set_cut(n: usize) {
     tauri::ipc::set_json_direct_execute_threshold(n);
@@ -89,10 +103,7 @@ fn set_parse(on: bool) {
 
 #[tauri::command]
 fn payload(shape: String, n: usize, seed: u32) -> Result<Box<RawValue>, String> {
-    let bytes = bytes_for(&shape, n, seed)?;
-    // The text is already valid JSON. RawValue keeps the exact size in the invoke response.
-    RawValue::from_string(String::from_utf8(bytes).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())
+    raw_json(&shape, n, seed)
 }
 
 #[tauri::command]
@@ -100,14 +111,133 @@ fn payload_raw(shape: String, n: usize, seed: u32) -> Result<Response, String> {
     Ok(Response::new(bytes_for(&shape, n, seed)?))
 }
 
-#[tauri::mobile_entry_point]
+#[tauri::command]
+fn payload_channel(shape: String, n: usize, seed: u32, channel: Channel<Box<RawValue>>) -> Result<(), String> {
+    channel.send(raw_json(&shape, n, seed)?).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn payload_channel_raw(shape: String, n: usize, seed: u32, channel: Channel<Response>) -> Result<(), String> {
+    channel.send(Response::new(bytes_for(&shape, n, seed)?)).map_err(|e| e.to_string())
+}
+
+/// Launch configuration: `key=value` process arguments (desktop, iOS). Android passes intent extras
+/// through the `CutBench` JavaScript interface instead.
+struct Bench {
+    args: BTreeMap<String, String>,
+    log: Mutex<Option<PathBuf>>,
+}
+
+fn log_path(app: &AppHandle, bench: &Bench) -> Result<PathBuf, String> {
+    let mut guard = bench.log.lock().unwrap();
+    if let Some(path) = guard.as_ref() {
+        return Ok(path.clone());
+    }
+    let path = match bench.args.get("log") {
+        Some(path) => PathBuf::from(path),
+        // Android: getExternalFilesDir(DIRECTORY_DOCUMENTS), readable with `adb pull` in release builds.
+        // iOS: the app's Documents container. Desktop: the user's Documents folder.
+        None => app.path().document_dir().map_err(|e| e.to_string())?.join("cutsweep").join("cutsweep.log"),
+    };
+    *guard = Some(path.clone());
+    Ok(path)
+}
+
+#[cfg(not(target_os = "android"))]
+fn webview_version() -> Value {
+    tauri::webview_version().map(Value::String).unwrap_or(Value::Null)
+}
+
+// On Android, wry's webview_version() blocks on the activity; the Kotlin bridge reports the package instead.
+#[cfg(target_os = "android")]
+fn webview_version() -> Value {
+    Value::Null
+}
+
+/// Observable devtools state. Tauri compiles the devtools API in with `debug_assertions` or its `devtools`
+/// feature, which this app does not enable; without `debug_assertions` the inspector is compiled out.
+#[allow(unused_variables)]
+fn devtools(webview: &Webview) -> Value {
+    #[cfg(debug_assertions)]
+    {
+        if cfg!(any(target_os = "android", target_os = "ios")) {
+            // wry returns a constant `false` on mobile, so the inspector state cannot be observed here.
+            json!({"compiled": true, "open": "not_verified"})
+        } else {
+            json!({"compiled": true, "open": webview.is_devtools_open()})
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        json!({"compiled": false, "open": "compiled_out"})
+    }
+}
+
+/// Build profile and environment, recorded in the log header and checked by the runner.
+#[tauri::command]
+async fn bench_config(app: AppHandle, webview: Webview, bench: tauri::State<'_, Bench>) -> Result<Value, String> {
+    let log = log_path(&app, &bench)?;
+    Ok(json!({
+        "args": bench.args,
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "variant": env!("CUTSWEEP_VARIANT"),
+        "build_id": env!("CUTSWEEP_BUILD_ID"),
+        "cargo": {
+            "profile": env!("CUTSWEEP_PROFILE"),
+            "opt_level": env!("CUTSWEEP_OPT_LEVEL"),
+            "debug": env!("CUTSWEEP_DEBUG"),
+        },
+        "debug_assertions": cfg!(debug_assertions),
+        "devtools": devtools(&webview),
+        "tauri": tauri::VERSION,
+        "webview_version": webview_version(),
+        "log": log.to_string_lossy(),
+    }))
+}
+
+/// Appends a batch of log lines. `start` truncates the file (first batch of a run).
+#[tauri::command]
+async fn bench_log(app: AppHandle, bench: tauri::State<'_, Bench>, lines: String, start: bool) -> Result<(), String> {
+    let path = log_path(&app, &bench)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(!start)
+        .truncate(start)
+        .open(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    file.write_all(lines.as_bytes()).map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())
+}
+
+/// Desktop runs end the process when the benchmark finishes (`exit=1`).
+#[tauri::command]
+fn bench_exit(app: AppHandle, code: i32) {
+    app.exit(code);
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let args = std::env::args()
+        .skip(1)
+        .filter_map(|arg| arg.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
+        .collect();
     tauri::Builder::default()
+        .manage(Bench { args, log: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             set_cut,
             set_parse,
             payload,
-            payload_raw
+            payload_raw,
+            payload_channel,
+            payload_channel_raw,
+            bench_config,
+            bench_log,
+            bench_exit
         ])
         .run(tauri::generate_context!())
         .expect("start cutsweep");

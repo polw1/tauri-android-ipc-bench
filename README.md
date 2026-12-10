@@ -141,17 +141,17 @@ In the separate 1 MiB phone runs, the median longest Android Looper message unde
 
 - [`raw/`](raw/): one log per run. `<env>.log` is the latency sweep, `-parse` the `parse` supplement, `-lt` UI blocking without animation, and `-ltanim` UI blocking with the CSS animation. Each log starts with a `DEVICE` line (model, API, WebView, build fingerprint, thermal status, APK SHA-256) and then one JSON record per line: `ROUTE` checks, `LAT` per-call timings in ms, `UI`, `SPARSE`, `LT`. Device serials were replaced with `phone-realme` / `phone-galaxy`.
 - [`raw/analysis.md`](raw/analysis.md): every table generated from the logs. [`raw/summary.csv`](raw/summary.csv): per environment, shape and size statistics.
-- [`harness/`](harness/): the app (`lib.rs`, `bench.ts`, `MainActivity.kt`, `capabilities.json`, `build.rs`), the tauri patch, `setup.sh`, `build.sh`, `run.py`, `run-matrix.sh` and `analyze.py`.
+- [`harness/`](harness/): the app (`lib.rs`, `bench.ts`, `MainActivity.kt`, `capabilities.json`, `build.rs`), the tauri patch, `cutsweep.py` (setup, build, run), `analyze.py` and `profiles.py`.
 
 ### Reproducing
 
-Needs Rust with the `aarch64-linux-android`/`x86_64-linux-android` targets, the Android SDK and NDK, JDK 17+, Node.js, `esbuild` and `@tauri-apps/cli` 2.13.0.
+Needs Python 3.9+, Node.js, Rust with the `aarch64-linux-android`/`x86_64-linux-android` targets, the Android SDK and NDK and JDK 17+. The logs in `raw/` were collected with the scripts of commit `d9c0069`; `harness/cutsweep.py` replaces them and also builds release and optimized-debug variants and runs on Windows, macOS, iOS and Linux ([`harness/README.md`](harness/README.md)).
 
 ```bash
 cd harness
-export TAURI_CLI=/path/to/node_modules/@tauri-apps/cli/tauri.js ANDROID_HOME=... NDK_HOME=... JAVA_HOME=...
-./setup.sh            # Tauri 2.13.0 project + patched tauri crate in ./build
-./build.sh            # universal APK at ./build/cutsweep.apk
-./run-matrix.sh --serial <device-serial> mydevice      # or: --avd <avd-name> api35
+export ANDROID_HOME=... JAVA_HOME=...
+python3 cutsweep.py setup --platform android      # Tauri 2.13.0 project + patched tauri crate in ./build
+python3 cutsweep.py build --platform android --variant debug-opt   # the setting of the logs in raw/
+python3 cutsweep.py run --platform android --variant debug-opt --serial <device-serial> --label mydevice --out ../raw
 python3 analyze.py ../raw --csv ../raw/summary.csv > ../raw/analysis.md
 ```

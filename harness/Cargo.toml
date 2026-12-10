@@ -17,10 +17,9 @@ serde_json = { version = "1", features = ["raw_value"] }
 [features]
 custom-protocol = ["tauri/custom-protocol"]
 
-[profile.dev]
-opt-level = 3
-debug-assertions = false
-overflow-checks = false
+# No [profile.*] overrides: the three variants come from the same manifest. cutsweep.py applies
+# CARGO_PROFILE_DEV_OPT_LEVEL=3, CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false and
+# CARGO_PROFILE_DEV_OVERFLOW_CHECKS=false only to the debug-opt variant.
 
 [patch.crates-io]
 tauri = { path = "../tauri-patched" }

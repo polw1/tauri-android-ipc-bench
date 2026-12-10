@@ -1,18 +1,17 @@
 package com.pdc.cutsweep
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import android.util.Printer
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import org.json.JSONObject
-import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
 class MainActivity : TauriActivity() {
@@ -31,9 +30,11 @@ class MainActivity : TauriActivity() {
   }
 }
 
-/** Bench bridge: configuration, file log and Android main-thread monitor. */
+/**
+ * Android-only bench bridge: intent extras and the main-thread monitor. The log goes through the
+ * `bench_log` command, so release builds (no `run-as`) can be read with `adb pull`.
+ */
 class CutBench(private val context: Context, private val extras: Bundle?) {
-  private val out = File(context.filesDir, "cutsweep.log")
   private val maxNs = AtomicLong(0)
   private var started = 0L
   // Measures the longest message dispatched by the main Looper between uiReset() and uiMaxUs().
@@ -50,10 +51,6 @@ class CutBench(private val context: Context, private val extras: Bundle?) {
     }
   }
 
-  init {
-    out.delete()
-  }
-
   @JavascriptInterface
   fun config(): String {
     val json = JSONObject()
@@ -61,14 +58,8 @@ class CutBench(private val context: Context, private val extras: Bundle?) {
     json.put("sdk", Build.VERSION.SDK_INT)
     json.put("model", Build.MODEL)
     json.put("webview", if (Build.VERSION.SDK_INT >= 26) WebView.getCurrentWebViewPackage()?.let { it.packageName + " " + it.versionName } else "")
+    json.put("debuggable", (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
     return json.toString()
-  }
-
-  @JavascriptInterface
-  @Synchronized
-  fun log(message: String) {
-    out.appendText(message + "\n")
-    Log.i("CutBench", if (message.length > 300) message.substring(0, 300) + "…" else message)
   }
 
   @JavascriptInterface
