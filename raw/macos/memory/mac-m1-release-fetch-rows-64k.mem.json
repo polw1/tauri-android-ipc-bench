@@ -1,0 +1,1032 @@
+{
+ "label": "mac-m1-release-fetch-rows-64k",
+ "build": {
+  "platform": "macos",
+  "variant": "release",
+  "build_id": "macos-release-20261210T192537Z-919d1d",
+  "expected": {
+   "profile": "release",
+   "opt_level": "3",
+   "debug_assertions": false
+  },
+  "profile_env": {},
+  "git": {
+   "commit": "929e46ba4eed61192742e61414255a718f02f08b",
+   "dirty": true
+  },
+  "sources_sha256": "373c6872b3751bd46013aedf59480e2211aad7562e024733377d502b53399c1e",
+  "host": "macOS-15.7.4-arm64-arm-64bit",
+  "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "cargo": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
+  "node": "v24.13.1",
+  "tauri_cli": "2.13.0",
+  "started": "2026-12-10T16:25:37",
+  "command": "node /Users/policarpo/dev/tauri-android-ipc-bench/harness/build/node_modules/@tauri-apps/cli/tauri.js build --no-bundle --ci",
+  "artifact": "cutsweep",
+  "artifact_sha256": "e0ee5c611f6108cb52d145efc420d13c71db3f779859a52f2be65c6b785209f8",
+  "finished": "2026-12-10T16:26:50"
+ },
+ "settings": {
+  "mode": "channel",
+  "shapes": "rows",
+  "sizes": "65536",
+  "routes": "fetch",
+  "rounds": "729",
+  "iters": "40",
+  "warm": "5",
+  "batch": "1",
+  "ui": "0",
+  "sparse": "0",
+  "lt": "0",
+  "run": "f0bfd96cc0fc"
+ },
+ "rounds": 729,
+ "helpers": {
+  "82617": "GPU",
+  "82618": "WebContent",
+  "82619": "Networking"
+ },
+ "hold_s": 15,
+ "host": "15.7.4",
+ "delivered_gib": 2.002,
+ "finished": true,
+ "summary": {
+  "app": {
+   "start_mib": 0.2,
+   "peak_mib": 20.7,
+   "end_of_run_mib": 20.4,
+   "after_idle_mib": 20.4,
+   "mib_per_gib_delivered": -0.1
+  },
+  "GPU:82617": {
+   "start_mib": 6.0,
+   "peak_mib": 15.7,
+   "end_of_run_mib": 15.4,
+   "after_idle_mib": 10.4,
+   "mib_per_gib_delivered": 0.1
+  },
+  "WebContent:82618": {
+   "start_mib": 7.1,
+   "peak_mib": 134.8,
+   "end_of_run_mib": 117.2,
+   "after_idle_mib": 42.8,
+   "mib_per_gib_delivered": -1.7
+  },
+  "Networking:82619": {
+   "start_mib": 5.8,
+   "peak_mib": 6.7,
+   "end_of_run_mib": 5.0,
+   "after_idle_mib": 5.0,
+   "mib_per_gib_delivered": -0.1
+  }
+ },
+ "samples": [
+  {
+   "t": 0.0,
+   "phase": "run",
+   "rounds_done": 0,
+   "delivered": 0,
+   "app": 164032
+  },
+  {
+   "t": 0.57,
+   "phase": "run",
+   "rounds_done": 0,
+   "delivered": 0,
+   "app": 20810176,
+   "GPU:82617": 6243648,
+   "WebContent:82618": 7456256,
+   "Networking:82619": 6063296
+  },
+  {
+   "t": 1.09,
+   "phase": "run",
+   "rounds_done": 7,
+   "delivered": 20643840,
+   "app": 21744192,
+   "GPU:82617": 16500352,
+   "WebContent:82618": 101746496,
+   "Networking:82619": 7029952
+  },
+  {
+   "t": 1.61,
+   "phase": "run",
+   "rounds_done": 18,
+   "delivered": 53084160,
+   "app": 21563968,
+   "GPU:82617": 16139904,
+   "WebContent:82618": 141363072,
+   "Networking:82619": 5604544
+  },
+  {
+   "t": 2.13,
+   "phase": "run",
+   "rounds_done": 29,
+   "delivered": 85524480,
+   "app": 21645888,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 133662592,
+   "Networking:82619": 5440704
+  },
+  {
+   "t": 2.65,
+   "phase": "run",
+   "rounds_done": 40,
+   "delivered": 117964800,
+   "app": 21629504,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 133236608,
+   "Networking:82619": 5440704
+  },
+  {
+   "t": 3.17,
+   "phase": "run",
+   "rounds_done": 51,
+   "delivered": 150405120,
+   "app": 21629504,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 126060416,
+   "Networking:82619": 5440704
+  },
+  {
+   "t": 3.69,
+   "phase": "run",
+   "rounds_done": 62,
+   "delivered": 182845440,
+   "app": 21629504,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 125552512,
+   "Networking:82619": 5440704
+  },
+  {
+   "t": 4.22,
+   "phase": "run",
+   "rounds_done": 73,
+   "delivered": 215285760,
+   "app": 21629504,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 129091520,
+   "Networking:82619": 5440704
+  },
+  {
+   "t": 4.74,
+   "phase": "run",
+   "rounds_done": 85,
+   "delivered": 250675200,
+   "app": 21629504,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 128026560,
+   "Networking:82619": 5440704
+  },
+  {
+   "t": 5.26,
+   "phase": "run",
+   "rounds_done": 96,
+   "delivered": 283115520,
+   "app": 21695040,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 124667840,
+   "Networking:82619": 5440704
+  },
+  {
+   "t": 5.78,
+   "phase": "run",
+   "rounds_done": 107,
+   "delivered": 315555840,
+   "app": 21531200,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 124585920,
+   "Networking:82619": 5407936
+  },
+  {
+   "t": 6.3,
+   "phase": "run",
+   "rounds_done": 118,
+   "delivered": 347996160,
+   "app": 21514816,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 124340160,
+   "Networking:82619": 5358784
+  },
+  {
+   "t": 6.83,
+   "phase": "run",
+   "rounds_done": 129,
+   "delivered": 380436480,
+   "app": 21383744,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 124045248,
+   "Networking:82619": 5358784
+  },
+  {
+   "t": 7.35,
+   "phase": "run",
+   "rounds_done": 140,
+   "delivered": 412876800,
+   "app": 21449280,
+   "GPU:82617": 15959680,
+   "WebContent:82618": 123799488,
+   "Networking:82619": 5358784
+  },
+  {
+   "t": 7.87,
+   "phase": "run",
+   "rounds_done": 150,
+   "delivered": 442368000,
+   "app": 21383744,
+   "GPU:82617": 15943296,
+   "WebContent:82618": 123783104,
+   "Networking:82619": 5358784
+  },
+  {
+   "t": 8.39,
+   "phase": "run",
+   "rounds_done": 162,
+   "delivered": 477757440,
+   "app": 21449280,
+   "GPU:82617": 15943296,
+   "WebContent:82618": 123684800,
+   "Networking:82619": 5358784
+  },
+  {
+   "t": 8.91,
+   "phase": "run",
+   "rounds_done": 173,
+   "delivered": 510197760,
+   "app": 21383744,
+   "GPU:82617": 15894144,
+   "WebContent:82618": 123684800,
+   "Networking:82619": 5358784
+  },
+  {
+   "t": 9.43,
+   "phase": "run",
+   "rounds_done": 184,
+   "delivered": 542638080,
+   "app": 21383744,
+   "GPU:82617": 15861376,
+   "WebContent:82618": 123635648,
+   "Networking:82619": 5358784
+  },
+  {
+   "t": 9.96,
+   "phase": "run",
+   "rounds_done": 195,
+   "delivered": 575078400,
+   "app": 21383744,
+   "GPU:82617": 15861376,
+   "WebContent:82618": 123504576,
+   "Networking:82619": 5358784
+  },
+  {
+   "t": 10.48,
+   "phase": "run",
+   "rounds_done": 207,
+   "delivered": 610467840,
+   "app": 21383744,
+   "GPU:82617": 15844992,
+   "WebContent:82618": 123504576,
+   "Networking:82619": 5358784
+  },
+  {
+   "t": 11.01,
+   "phase": "run",
+   "rounds_done": 218,
+   "delivered": 642908160,
+   "app": 21383744,
+   "GPU:82617": 15844992,
+   "WebContent:82618": 123488192,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 11.53,
+   "phase": "run",
+   "rounds_done": 229,
+   "delivered": 675348480,
+   "app": 21383744,
+   "GPU:82617": 15861376,
+   "WebContent:82618": 123275200,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 12.05,
+   "phase": "run",
+   "rounds_done": 240,
+   "delivered": 707788800,
+   "app": 21449280,
+   "GPU:82617": 15861376,
+   "WebContent:82618": 123291584,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 12.57,
+   "phase": "run",
+   "rounds_done": 251,
+   "delivered": 740229120,
+   "app": 21383744,
+   "GPU:82617": 15861376,
+   "WebContent:82618": 123307968,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 13.09,
+   "phase": "run",
+   "rounds_done": 262,
+   "delivered": 772669440,
+   "app": 21449280,
+   "GPU:82617": 15861376,
+   "WebContent:82618": 123160512,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 13.61,
+   "phase": "run",
+   "rounds_done": 273,
+   "delivered": 805109760,
+   "app": 21383744,
+   "GPU:82617": 15861376,
+   "WebContent:82618": 123176896,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 14.13,
+   "phase": "run",
+   "rounds_done": 284,
+   "delivered": 837550080,
+   "app": 21383744,
+   "GPU:82617": 15795840,
+   "WebContent:82618": 122750912,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 14.65,
+   "phase": "run",
+   "rounds_done": 295,
+   "delivered": 869990400,
+   "app": 21383744,
+   "GPU:82617": 15795840,
+   "WebContent:82618": 122668992,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 15.18,
+   "phase": "run",
+   "rounds_done": 306,
+   "delivered": 902430720,
+   "app": 21383744,
+   "GPU:82617": 15795840,
+   "WebContent:82618": 122685376,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 15.7,
+   "phase": "run",
+   "rounds_done": 317,
+   "delivered": 934871040,
+   "app": 21383744,
+   "GPU:82617": 15795840,
+   "WebContent:82618": 122701760,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 16.22,
+   "phase": "run",
+   "rounds_done": 329,
+   "delivered": 970260480,
+   "app": 21449280,
+   "GPU:82617": 15795840,
+   "WebContent:82618": 122701760,
+   "Networking:82619": 5309632
+  },
+  {
+   "t": 16.75,
+   "phase": "run",
+   "rounds_done": 340,
+   "delivered": 1002700800,
+   "app": 21383744,
+   "GPU:82617": 15795840,
+   "WebContent:82618": 122718144,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 17.27,
+   "phase": "run",
+   "rounds_done": 351,
+   "delivered": 1035141120,
+   "app": 21383744,
+   "GPU:82617": 15795840,
+   "WebContent:82618": 122734528,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 17.79,
+   "phase": "run",
+   "rounds_done": 362,
+   "delivered": 1067581440,
+   "app": 21383744,
+   "GPU:82617": 15812224,
+   "WebContent:82618": 122750912,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 18.31,
+   "phase": "run",
+   "rounds_done": 373,
+   "delivered": 1100021760,
+   "app": 21383744,
+   "GPU:82617": 15812224,
+   "WebContent:82618": 122734528,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 18.84,
+   "phase": "run",
+   "rounds_done": 385,
+   "delivered": 1135411200,
+   "app": 21449280,
+   "GPU:82617": 15812224,
+   "WebContent:82618": 122668992,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 19.35,
+   "phase": "run",
+   "rounds_done": 396,
+   "delivered": 1167851520,
+   "app": 21383744,
+   "GPU:82617": 15812224,
+   "WebContent:82618": 122668992,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 19.87,
+   "phase": "run",
+   "rounds_done": 407,
+   "delivered": 1200291840,
+   "app": 21383744,
+   "GPU:82617": 15828608,
+   "WebContent:82618": 122668992,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 20.4,
+   "phase": "run",
+   "rounds_done": 418,
+   "delivered": 1232732160,
+   "app": 21383744,
+   "GPU:82617": 15828608,
+   "WebContent:82618": 122685376,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 20.92,
+   "phase": "run",
+   "rounds_done": 430,
+   "delivered": 1268121600,
+   "app": 21383744,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 122701760,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 21.44,
+   "phase": "run",
+   "rounds_done": 441,
+   "delivered": 1300561920,
+   "app": 21449280,
+   "GPU:82617": 16107136,
+   "WebContent:82618": 122734528,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 21.96,
+   "phase": "run",
+   "rounds_done": 452,
+   "delivered": 1333002240,
+   "app": 21383744,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 122734528,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 22.49,
+   "phase": "run",
+   "rounds_done": 463,
+   "delivered": 1365442560,
+   "app": 21383744,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 122734528,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 23.01,
+   "phase": "run",
+   "rounds_done": 474,
+   "delivered": 1397882880,
+   "app": 21383744,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 122832832,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 23.54,
+   "phase": "run",
+   "rounds_done": 486,
+   "delivered": 1433272320,
+   "app": 21383744,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 122849216,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 24.06,
+   "phase": "run",
+   "rounds_done": 497,
+   "delivered": 1465712640,
+   "app": 21383744,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 122849216,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 24.58,
+   "phase": "run",
+   "rounds_done": 508,
+   "delivered": 1498152960,
+   "app": 21383744,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 122865600,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 25.11,
+   "phase": "run",
+   "rounds_done": 519,
+   "delivered": 1530593280,
+   "app": 21449280,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 123340736,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 25.62,
+   "phase": "run",
+   "rounds_done": 530,
+   "delivered": 1563033600,
+   "app": 21383744,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 123340736,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 26.15,
+   "phase": "run",
+   "rounds_done": 541,
+   "delivered": 1595473920,
+   "app": 21383744,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 123357120,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 26.67,
+   "phase": "run",
+   "rounds_done": 552,
+   "delivered": 1627914240,
+   "app": 21449280,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 122832832,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 27.2,
+   "phase": "run",
+   "rounds_done": 563,
+   "delivered": 1660354560,
+   "app": 21383744,
+   "GPU:82617": 16090752,
+   "WebContent:82618": 122718144,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 27.72,
+   "phase": "run",
+   "rounds_done": 574,
+   "delivered": 1692794880,
+   "app": 21383744,
+   "GPU:82617": 16107136,
+   "WebContent:82618": 122718144,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 28.24,
+   "phase": "run",
+   "rounds_done": 585,
+   "delivered": 1725235200,
+   "app": 21383744,
+   "GPU:82617": 16107136,
+   "WebContent:82618": 122734528,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 28.77,
+   "phase": "run",
+   "rounds_done": 597,
+   "delivered": 1760624640,
+   "app": 21383744,
+   "GPU:82617": 16107136,
+   "WebContent:82618": 122750912,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 29.29,
+   "phase": "run",
+   "rounds_done": 608,
+   "delivered": 1793064960,
+   "app": 21383744,
+   "GPU:82617": 16107136,
+   "WebContent:82618": 122767296,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 29.82,
+   "phase": "run",
+   "rounds_done": 619,
+   "delivered": 1825505280,
+   "app": 21383744,
+   "GPU:82617": 16107136,
+   "WebContent:82618": 122767296,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 30.34,
+   "phase": "run",
+   "rounds_done": 630,
+   "delivered": 1857945600,
+   "app": 21383744,
+   "GPU:82617": 16107136,
+   "WebContent:82618": 122783680,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 30.86,
+   "phase": "run",
+   "rounds_done": 641,
+   "delivered": 1890385920,
+   "app": 21383744,
+   "GPU:82617": 16107136,
+   "WebContent:82618": 122800064,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 31.38,
+   "phase": "run",
+   "rounds_done": 653,
+   "delivered": 1925775360,
+   "app": 21383744,
+   "GPU:82617": 16123520,
+   "WebContent:82618": 122816448,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 31.91,
+   "phase": "run",
+   "rounds_done": 664,
+   "delivered": 1958215680,
+   "app": 21383744,
+   "GPU:82617": 16123520,
+   "WebContent:82618": 122816448,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 32.43,
+   "phase": "run",
+   "rounds_done": 675,
+   "delivered": 1990656000,
+   "app": 21383744,
+   "GPU:82617": 16123520,
+   "WebContent:82618": 122832832,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 32.95,
+   "phase": "run",
+   "rounds_done": 686,
+   "delivered": 2023096320,
+   "app": 21383744,
+   "GPU:82617": 16139904,
+   "WebContent:82618": 122849216,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 33.48,
+   "phase": "run",
+   "rounds_done": 698,
+   "delivered": 2058485760,
+   "app": 21383744,
+   "GPU:82617": 16139904,
+   "WebContent:82618": 122849216,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 34.0,
+   "phase": "run",
+   "rounds_done": 709,
+   "delivered": 2090926080,
+   "app": 21383744,
+   "GPU:82617": 16139904,
+   "WebContent:82618": 122865600,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 34.53,
+   "phase": "run",
+   "rounds_done": 720,
+   "delivered": 2123366400,
+   "app": 21383744,
+   "GPU:82617": 16139904,
+   "WebContent:82618": 122881984,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 35.05,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21383744,
+   "GPU:82617": 16139904,
+   "WebContent:82618": 122881984,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 35.59,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 16189056,
+   "WebContent:82618": 102647744,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 36.14,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 13371008,
+   "WebContent:82618": 45500352,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 36.68,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 13371008,
+   "WebContent:82618": 45418432,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 37.21,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 11011712,
+   "WebContent:82618": 45418432,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 37.76,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 11011712,
+   "WebContent:82618": 45418432,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 38.3,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 11011712,
+   "WebContent:82618": 45418432,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 38.85,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 11011712,
+   "WebContent:82618": 45418432,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 39.39,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 11011712,
+   "WebContent:82618": 45418432,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 39.94,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 11011712,
+   "WebContent:82618": 45418432,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 40.49,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 11011712,
+   "WebContent:82618": 45270976,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 41.03,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 45270976,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 41.57,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 45270976,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 42.12,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 45270976,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 42.67,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 45270976,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 43.21,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 45270976,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 43.76,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 45270976,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 44.31,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 45270976,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 44.86,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21367360,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 45270976,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 45.39,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21350976,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 45057984,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 45.93,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21350976,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 44844992,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 46.48,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21350976,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 44844992,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 47.03,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21350976,
+   "GPU:82617": 10962560,
+   "WebContent:82618": 44844992,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 47.57,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21350976,
+   "GPU:82617": 10946176,
+   "WebContent:82618": 44844992,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 48.12,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21350976,
+   "GPU:82617": 10946176,
+   "WebContent:82618": 44844992,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 48.66,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21350976,
+   "GPU:82617": 10946176,
+   "WebContent:82618": 44844992,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 49.21,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21350976,
+   "GPU:82617": 10946176,
+   "WebContent:82618": 44844992,
+   "Networking:82619": 5293248
+  },
+  {
+   "t": 49.76,
+   "phase": "hold",
+   "rounds_done": 729,
+   "delivered": 2149908480,
+   "app": 21350976,
+   "GPU:82617": 10946176,
+   "WebContent:82618": 44844992,
+   "Networking:82619": 5293248
+  }
+ ]
+}
