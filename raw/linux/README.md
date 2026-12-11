@@ -8,9 +8,9 @@ Between 8 and 16 KiB the choice changes a call by at most about 0.4 ms in the op
 
 ## Why WebKitGTK differs from Android and Windows
 
-The JSON fetch path is cheap in WebKitGTK, as in WKWebView. For 8 KiB strings in release, fetch took 0.58 ms and direct delivery 0.40 ms, a difference of about 0.2 ms. The Windows study used the same CPU model, a Ryzen 7 4800H. There, WebView2's fetch path added 2.2–2.6 ms at 8 KiB. On the same CPU model, the WebView therefore sets the fixed cost of fetch.
+The JSON fetch path is cheap in WebKitGTK. For 8 KiB strings in release, fetch took 0.58 ms and direct delivery 0.40 ms, a difference of about 0.2 ms. The Windows study used the same CPU model, a Ryzen 7 4800H. There, WebView2's fetch path added 2.2–2.6 ms at 8 KiB. On the same CPU model, the WebView therefore sets the fixed cost of fetch.
 
-Direct delivery evaluates the payload as a JavaScript literal. For record arrays its cost grew by about 0.06 ms per KiB, from 0.86 ms at 8 KiB to 4.17 ms at 64 KiB. That is about twice the slope measured on the Apple M1. Fetch grew by about 0.02 ms per KiB. Records therefore favor fetch from 8 KiB in batches. A long string literal stays cheap to evaluate, so strings favor direct delivery up to 128 KiB.
+Direct delivery evaluates the payload as a JavaScript literal. For record arrays its cost grew by about 0.06 ms per KiB, from 0.86 ms at 8 KiB to 4.17 ms at 64 KiB. Fetch grew by about 0.02 ms per KiB. Records therefore favor fetch from 8 KiB in batches. A long string literal stays cheap to evaluate, so strings favor direct delivery up to 128 KiB.
 
 ## Boundary
 
@@ -47,15 +47,15 @@ The benchmark used Tauri 2.13.0 on an Acer Nitro AN515-44. The machine has an AM
 
 Each command sends one payload through `Channel::send`. On Linux, invoke responses travel in the body of the `ipc://` request, as on Windows, so the cut affects only channels. The control probes count channel fetches on either side of 8,192 bytes and check the optional parse route before timing.
 
-**Timer and estimators.** WebKitGTK rounds `performance.now()` to 1 ms, as WKWebView does. These reports therefore use the mean of the per-round means with a 95% t-interval over rounds, as on macOS and iOS. [Estimators](../macos/README.md#measurement)
+**Timer and estimators.** WebKitGTK rounds `performance.now()` to 1 ms, so a single sub-millisecond call measures as 0 or 1 ms. A median of such samples can only take a few values. These reports therefore use the mean of the per-round means, with a 95% t-interval over rounds. Calls start at random phases of the 1 ms tick, so the mean of the quantized intervals is unbiased. [Estimators](../../harness/README.md#two-delivery-modes)
 
-**Single calls and batches.** The primary runs time one call per sample to match Windows. Their intervals are too wide to place the record boundary below 16 KiB. In release, records at 8 and 12 KiB were inconclusive in single calls. At 16 KiB they favored fetch in the full phase and were inconclusive in the latency sweep. The batched runs time 10 or 32 sequential calls per sample. Inside a batch each call also waits for its command response. With direct delivery that response arrives after the message, so batching adds a small wait to direct delivery only. Across the 54 cells measured both ways, no cell changed sides. In the median cell the batched difference was 0.19 ms lower for direct delivery, more than the 0.07 ms on macOS. The record crossover measured in batches is therefore a lower bound. From 28 KiB, every run in every profile favored fetch for records. At 24 KiB, three of the four optimized single-call runs did.
+**Single calls and batches.** The primary runs time one call per sample to match Windows. Their intervals are too wide to place the record boundary below 16 KiB. In release, records at 8 and 12 KiB were inconclusive in single calls. At 16 KiB they favored fetch in the full phase and were inconclusive in the latency sweep. The batched runs time 10 or 32 sequential calls per sample. Inside a batch each call also waits for its command response. With direct delivery that response arrives after the message, so batching adds a small wait to direct delivery only. Across the 54 cells measured both ways, no cell changed sides. In the median cell the batched difference was 0.19 ms lower for direct delivery. The record crossover measured in batches is therefore a lower bound. From 28 KiB, every run in every profile favored fetch for records. At 24 KiB, three of the four optimized single-call runs did.
 
 The frame, CSS and spaced-call measurements time individual messages. WebKitGTK does not support the Long Tasks API, and Android Looper timing does not exist on Linux. The reports mark both as N/A.
 
 ## Coverage
 
-The 13 primary logs match the macOS and Windows profiles, settings, route controls and per-cell sample counts. They contain 71,592 timed samples, excluding controls and warm-ups. All 20 logs pass `cutsweep.py check`.
+The 13 primary logs match the Windows study's profiles, settings, route controls and per-cell sample counts. They contain 71,592 timed samples, excluding controls and warm-ups. All 20 logs pass `cutsweep.py check`.
 
 | Schedule | Profiles | Timed samples |
 |---|---|---:|
@@ -81,7 +81,7 @@ After 6.5 s idle, release fetch took 3.33 ms for both a 16 KiB and a 64 KiB stri
 
 ## Memory
 
-On the iPhone, iOS terminated the WebContent process at its 2 GiB limit during long runs ([iOS study](../ios/README.md#memory)). `scripts/linux_memroute.sh` repeated the macOS load with the release binary. Each run delivered 2 GiB of 64 KiB record arrays through a single route: 729 rounds of 5 warm-up and 40 timed calls. The script recorded the resident set size (RSS) of the app and of every WebKit process below it every 2 s. RSS includes shared pages, so these values cannot be compared with the macOS `phys_footprint`.
+`scripts/linux_memroute.sh` ran the release binary for a long time through each route. Each run delivered 2 GiB of 64 KiB record arrays through a single route: 729 rounds of 5 warm-up and 40 timed calls. Every 2 s the script recorded the resident set size (RSS) of the app and of every WebKit process below it. RSS includes pages shared with other processes.
 
 | Route | WebKitWebProcess start | Peak | End of run | Growth per GiB delivered | Mean latency |
 |---|---:|---:|---:|---:|---:|
@@ -116,4 +116,4 @@ done
 python3 ../raw/linux/scripts/linux_memsum.py "$out/memory"
 ```
 
-`linux_study.sh` runs the same schedule as the [macOS study](../macos/README.md#reproduce), in the same order. Its last step calls `linux_memroute.sh` once per route.
+`linux_study.sh` runs the batched sweep, the full study, the boundary sweep, the 32 vs 64 KiB follow-up, the single-call sweep and the fine boundary, in that order. Its last step calls `linux_memroute.sh` once per route.
