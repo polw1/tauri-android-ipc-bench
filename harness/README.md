@@ -110,6 +110,8 @@ python3 cutsweep.py setup --platform linux
 python3 cutsweep.py matrix --platform linux --build --label linux-<machine>
 ```
 
+The [Linux study](../raw/linux/README.md) includes the full schedule, single-call and batched results, and memory runs. Those runs sample the RSS of the WebKit processes with `raw/linux/scripts/linux_memroute.sh`.
+
 ### Single runs, settings and re-checks
 
 ```bash
