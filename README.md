@@ -42,6 +42,8 @@ const MAX_JSON_DIRECT_EXECUTE_THRESHOLD: usize = 8192;
 
 **Why the platforms differ.** Fetch has a fixed cost per call. It cost 1.7–4.1 ms in seven of the eight Android environments, 37–40 ms on the Galaxy and 2.2–2.6 ms in WebView2. In WKWebView and WebKitGTK it cost about 0.2 ms. The cost of direct delivery grows with the payload, fastest for record arrays. When fetch is expensive, direct delivery wins up to about 64 KiB. When fetch is cheap, it loses early. The Windows and Linux machines have the same CPU model, a Ryzen 7 4800H, so the difference comes from the WebView, not the hardware.
 
+**What Android and Windows have in common.** The 64 KiB suggestion covers only Android and Windows, and both run Chromium-based WebViews: Android System WebView, and WebView2, which is built on Microsoft Edge. The user agents in the logs confirm it. The three platforms that keep 8 KiB run WebKit. The threshold may therefore follow the WebView engine rather than the OS. In Tauri each OS comes with one engine, so these tests cannot separate the two. This needs deeper study, but it is an interesting lead.
+
 The studies also measured UI blocking, messages up to 1 MiB, calls after an idle period and memory in long runs. None of these results changes the recommendation.
 
 ## Studies
