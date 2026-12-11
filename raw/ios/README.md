@@ -1,6 +1,8 @@
 # iPhone IPC threshold study
 
-**Keep the 8 KiB cut for JSON channel messages on this iPhone 15 Pro Max. A 64 KiB cut would slow record arrays.** Between 8 and 16 KiB the choice changes a call by at most 0.12 ms for records and about 0.2 ms for strings. With a 64 KiB cut, 32 KiB records would take 0.43 ms longer per call and 48 KiB records 0.83 ms longer in the batched release sweep. Strings of those sizes would gain 0.17 and 0.11 ms. [Profile sweep, ten calls per sample](batched/analysis.md)
+> These recommendations apply to the device used in the test: an iPhone 15 Pro Max with iOS 26.6.1. Other iPhones and iOS versions were not measured and may favor a different cut.
+
+**Keep the 8 KiB cut for JSON channel messages. A 64 KiB cut would slow record arrays.** Between 8 and 16 KiB the choice changes a call by at most 0.12 ms for records and about 0.2 ms for strings. With a 64 KiB cut, 32 KiB records would take 0.43 ms longer per call and 48 KiB records 0.83 ms longer in the batched release sweep. Strings of those sizes would gain 0.17 and 0.11 ms. [Profile sweep, ten calls per sample](batched/analysis.md)
 
 Moving the cut from 8 to 10 KiB is not worth a change. Records from 8,192 to 10,239 bytes would gain 0.03–0.07 ms per call.
 

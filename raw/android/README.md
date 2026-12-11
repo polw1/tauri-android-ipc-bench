@@ -1,5 +1,7 @@
 # Android: raise the JSON direct-delivery cut from 8 KiB to 64 KiB
 
+> These recommendations apply to the devices used in the test: a realme RMX3890 and a Samsung Galaxy A04e phone, and six x86_64 emulators running API 27 to 36. Other devices and WebView versions were not measured and may favor a different cut.
+
 **Recommendation:** raise `MAX_JSON_DIRECT_EXECUTE_THRESHOLD` to 65,536 bytes on Android. Only JSON responses in the range `8,192 ≤ n < 65,536` bytes switch from channel `fetch` to `eval`.
 
 ```rust

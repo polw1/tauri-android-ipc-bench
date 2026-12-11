@@ -1,6 +1,8 @@
 # macOS IPC threshold on Apple M1
 
-**Keep the 8 KiB cut for JSON channel messages on this M1. A 64 KiB cut would slow record arrays.** Between 8 and 16 KiB the choice changes a call by at most 0.13 ms for records and about 0.2 ms for strings. With a 64 KiB cut, 32 KiB records would take 0.49 ms longer per call and 48 KiB records 0.91 ms longer in the batched release sweep. Strings of those sizes would gain 0.17 and 0.16 ms. [Profile sweep, ten calls per sample](batched/analysis.md)
+> These recommendations apply to the device used in the test: an Apple M1 with macOS 15.7.4 and WKWebView. Other Macs and macOS versions were not measured and may favor a different cut.
+
+**Keep the 8 KiB cut for JSON channel messages. A 64 KiB cut would slow record arrays.** Between 8 and 16 KiB the choice changes a call by at most 0.13 ms for records and about 0.2 ms for strings. With a 64 KiB cut, 32 KiB records would take 0.49 ms longer per call and 48 KiB records 0.91 ms longer in the batched release sweep. Strings of those sizes would gain 0.17 and 0.16 ms. [Profile sweep, ten calls per sample](batched/analysis.md)
 
 Moving the cut from 8 to 10 KiB is not worth a change. Records from 8,192 to 10,239 bytes would gain 0.02–0.06 ms per call.
 
@@ -70,7 +72,7 @@ After 6.5 s idle, release fetch of a 16 KiB string took 4.33 ms and of a 64 KiB 
 
 ## Memory
 
-On the iPhone, iOS terminated the WebContent process at its 2 GiB limit during long runs ([iOS study](../ios/README.md#memory)). `harness/memprobe.py` repeated the load on this Mac with the release binary and sampled `phys_footprint` every 0.5 s. Each run delivered 2 GiB of 64 KiB record arrays through a single route. Afterwards the page stayed idle for 15 s.
+On the iPhone, iOS terminated the WebContent process at its 2 GiB limit during long runs ([iOS study](../ios/README.md#memory)). `harness/memprobe.py` repeated the load on the M1 with the release binary and sampled `phys_footprint` every 0.5 s. Each run delivered 2 GiB of 64 KiB record arrays through a single route. Afterwards the page stayed idle for 15 s.
 
 | Route | WebContent start | Peak | End of run | After 15 s idle | Growth per GiB delivered |
 |---|---:|---:|---:|---:|---:|

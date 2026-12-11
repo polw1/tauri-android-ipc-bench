@@ -1,6 +1,8 @@
 # Windows 11 IPC threshold
 
-**64 KiB is the better production default of the 32 and 64 KiB candidates on this machine.** It gives optimized builds the gains from direct delivery for JSON messages of 32 KiB up to 65,535 bytes. At exactly 64 KiB, both cuts use `fetch`. If gains in unoptimized debug are also required, the measurements favor 32 KiB. An 80 KiB cut is a local latency candidate for optimized builds, with a smaller margin at 72 KiB.
+> These recommendations apply to the machine used in the test: an AMD Ryzen 7 4800H with Windows 11 Pro and WebView2 158. Other hardware and WebView versions were not measured and may favor a different cut.
+
+**64 KiB is the better production default of the 32 and 64 KiB candidates.** It gives optimized builds the gains from direct delivery for JSON messages of 32 KiB up to 65,535 bytes. At exactly 64 KiB, both cuts use `fetch`. If gains in unoptimized debug are also required, the measurements favor 32 KiB. An 80 KiB cut is a local latency candidate for optimized builds, with a smaller margin at 72 KiB.
 
 The benchmark ran on an AMD Ryzen 7 4800H, Windows 11 Pro build 26200 x86-64, WebView2 158.0.4370.61, Tauri 2.13.0 and Rust 1.95.0 MSVC. It measured sequential JSON messages sent through `Channel::send`, the Windows IPC path affected by this constant. The Android study measured invoke responses. The Windows latency and animation results cover one host and two JSON shapes.
 

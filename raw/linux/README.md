@@ -1,6 +1,8 @@
 # Linux IPC threshold on WebKitGTK
 
-**Keep the 8 KiB cut for JSON channel messages on this machine. A 64 KiB cut would slow record arrays.** With a 64 KiB cut, 32 KiB records would take 0.86 ms longer per call and 48 KiB records 1.58 ms longer in the batched release sweep. Single calls showed the same direction: 0.68 and 1.01 ms longer. Strings of those sizes would gain 0.24–0.26 ms. [Profile sweep, ten calls per sample](batched/analysis.md)
+> These recommendations apply to the machine used in the test: an Acer Nitro AN515-44 with a Ryzen 7 4800H, Arch Linux and WebKitGTK 2.52.3. Other hardware, distributions and WebKitGTK versions were not measured and may favor a different cut.
+
+**Keep the 8 KiB cut for JSON channel messages. A 64 KiB cut would slow record arrays.** With a 64 KiB cut, 32 KiB records would take 0.86 ms longer per call and 48 KiB records 1.58 ms longer in the batched release sweep. Single calls showed the same direction: 0.68 and 1.01 ms longer. Strings of those sizes would gain 0.24–0.26 ms. [Profile sweep, ten calls per sample](batched/analysis.md)
 
 Between 8 and 16 KiB the choice changes a call by at most about 0.4 ms in the optimized builds. Batched runs favored fetch for records from 8 KiB. Single calls could not separate the routes below 16 KiB. The sweep starts at 8 KiB, so it does not show whether a lower cut would help.
 
