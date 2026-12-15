@@ -1,6 +1,6 @@
 --- a/src/ipc/channel.rs	2026-12-08 00:03:44.991191010 -0300
 +++ b/src/ipc/channel.rs	2026-12-08 00:27:54.346134597 -0300
-@@ -33,7 +33,22 @@
+@@ -33,7 +33,30 @@
  
  /// Maximum size a JSON we should send directly without going through the fetch process
  // 8192 byte JSON payload runs roughly 2x faster through eval than through fetch on WebView2 v135
@@ -23,8 +23,16 @@
 +}
  // 1024 byte payload runs  roughly 30% faster through eval than through fetch on macOS
  const MAX_RAW_DIRECT_EXECUTE_THRESHOLD: usize = 1024;
++// Bench patch: runtime-adjustable raw cut (default 1024, the constant above).
++static RAW_DIRECT_EXECUTE_THRESHOLD: AtomicUsize = AtomicUsize::new(MAX_RAW_DIRECT_EXECUTE_THRESHOLD);
++
++/// Bench patch: sets the byte size from which raw responses go through the channel fetch.
++#[doc(hidden)]
++pub fn set_raw_direct_execute_threshold(bytes: usize) {
++  RAW_DIRECT_EXECUTE_THRESHOLD.store(bytes, Ordering::Relaxed);
++}
  
-@@ -292,11 +307,20 @@
+@@ -292,11 +315,20 @@
          match body {
            // Don't go through the fetch process if the payload is small
            InvokeResponseBody::Json(json_string)
@@ -49,8 +57,9 @@
 +              ))?;
 +            }
            }
-           InvokeResponseBody::Raw(bytes) if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD => {
-@@ -414,9 +438,14 @@
+-          InvokeResponseBody::Raw(bytes) if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD => {
++          InvokeResponseBody::Raw(bytes) if bytes.len() < RAW_DIRECT_EXECUTE_THRESHOLD.load(Ordering::Relaxed) => {
+@@ -414,9 +446,14 @@
          match body {
            // Don't go through the fetch process if the payload is small
            InvokeResponseBody::Json(json_string)
@@ -65,7 +74,8 @@
 +              webview.eval(format_raw_js(callback_id, json_string))?;
 +            }
            }
-           InvokeResponseBody::Raw(bytes) if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD => {
+-          InvokeResponseBody::Raw(bytes) if bytes.len() < MAX_RAW_DIRECT_EXECUTE_THRESHOLD => {
++          InvokeResponseBody::Raw(bytes) if bytes.len() < RAW_DIRECT_EXECUTE_THRESHOLD.load(Ordering::Relaxed) => {
              let bytes_as_json_array = serde_json::to_string(&bytes)?;
 --- a/src/ipc/format_callback.rs
 +++ b/src/ipc/format_callback.rs
@@ -76,12 +86,15 @@
    options: serialize_to_javascript::Options,
 --- a/src/ipc/mod.rs	2026-12-08 00:03:44.994694785 -0300
 +++ b/src/ipc/mod.rs	2026-12-08 00:27:54.347089131 -0300
-@@ -36,7 +36,7 @@
+@@ -36,7 +36,10 @@
  };
  #[cfg(feature = "dynamic-acl")]
  pub use capability_builder::{CapabilityBuilder, RuntimeCapability};
 -pub use channel::{Channel, JavaScriptChannelId};
-+pub use channel::{Channel, JavaScriptChannelId, set_json_direct_execute_threshold, set_json_direct_parse};
++pub use channel::{
++  Channel, JavaScriptChannelId, set_json_direct_execute_threshold, set_json_direct_parse,
++  set_raw_direct_execute_threshold,
++};
  pub use command::{CommandArg, CommandItem, private};
  
  /// A closure that is run every time Tauri receives a message it doesn't explicitly handle.

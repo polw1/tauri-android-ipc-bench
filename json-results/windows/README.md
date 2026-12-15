@@ -103,7 +103,7 @@ py -X utf8 cutsweep.py setup --platform windows
 py -X utf8 cutsweep.py matrix --platform windows --build --variants debug-opt,release --phases full,lt,ltanim --out-dir build/out-study --label win-local --out ../raw-profiles/full
 $logs = (Get-ChildItem ../raw-profiles/full -Filter *.log).FullName
 py -X utf8 cutsweep.py check $logs
-py -X utf8 analyze.py ../raw-profiles/full --csv ../raw-profiles/full/summary.csv > ../raw-profiles/full/analysis.md
+py -X utf8 analyze.py ../raw-profiles/full --csv ../raw-profiles/full/summary.csv --md ../raw-profiles/full/analysis.md
 ```
 
 The earlier profile, boundary and release follow-up sweeps used these settings.

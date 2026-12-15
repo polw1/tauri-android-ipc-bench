@@ -3,7 +3,7 @@
 
   python3 cutsweep.py setup  [--platform P]
   python3 cutsweep.py build  --platform P --variant V
-  python3 cutsweep.py run    --platform P --variant V --label L [target] [key=value ...]
+  python3 cutsweep.py run    --platform P --variant V --label L [target] [--phase PHASE] [key=value ...]
   python3 cutsweep.py matrix --platform P --label L [target] [--variants ...] [--build] [key=value ...]
   python3 cutsweep.py check  LOG [LOG ...]
 
@@ -65,6 +65,12 @@ EXPECTED = {
 ANDROID_DEBUGGABLE = {"debug": True, "debug-opt": True, "release": False}
 # Latency sweep of the profile study (CONSENSO-8): 8–128 KiB, both shapes, 3 paired rounds.
 PROFILE_SIZES = "8192,12288,16384,24576,32768,49152,65536,98304,131072"
+# Raw-cut study (MAX_RAW_DIRECT_EXECUTE_THRESHOLD, 1,024 bytes in Tauri 2.13.0). It mirrors the JSON study with
+# every size scaled by 1,024 / 8,192: 14 sizes from the current cut, 1 KiB to 128 KiB (JSON: 8 KiB to 1 MiB).
+RAW_SIZES = "1024,1536,2048,3072,4096,6144,8192,12288,16384,24576,32768,49152,65536,131072"
+# Per-call blocking: just below the proposed raw cut and at it, as the JSON study did at 32 and 64 KiB.
+RAW_LT_SIZES = "8192,16384"
+RAW_ROUTES = {"rawdirect", "rawfetch"}
 ANDROID_LOG = f"/sdcard/Android/data/{PACKAGE}/files/Documents/cutsweep/cutsweep.log"
 IOS_LOG = "Documents/cutsweep/cutsweep.log"
 EXE = ".exe" if os.name == "nt" else ""
@@ -523,17 +529,20 @@ def verify(text, build_record, run_id=None):
     if rounds != list(range(1, cfg.get("rounds", 0) + 1)):
         problems.append(f"ROUND_DONE sequence {rounds}")
     # The DONE sample count covers latency only. Check the independent phase records too.
+    # The raw-cut study scales the frame sweep and the spaced calls by 1/8 (bench.ts `scaled`).
+    scale = 8 if cfg.get("routes") and set(cfg["routes"]) <= RAW_ROUTES else 1
     if cfg.get("ui"):
         ui = [r for t, r in records if t == "UI"]
-        want_ui = Counter(product(cfg["shapes"], (16384, 65536, 262144, 1048576)))
+        want_ui = Counter(product(cfg["shapes"], (n // scale for n in (16384, 65536, 262144, 1048576))))
         if Counter((r["shape"], r["n"]) for r in ui) != want_ui or tags.count("UI_IDLE") != 1:
             problems.append("incomplete UI sweep")
         if any(set(r["rows"]) != set(cfg["routes"]) or any(len(v) != 15 for v in r["rows"].values()) for r in ui):
             problems.append("incomplete per-route UI samples")
     if cfg.get("sparse"):
         spaced = [r for t, r in records if t == "SPARSE"]
-        if sorted(r["n"] for r in spaced) != [16384, 65536] or any(
-            set(r["times"]) != {"direct", "fetch"} or any(len(v) != 6 for v in r["times"].values()) for r in spaced
+        routes = RAW_ROUTES if scale > 1 else {"direct", "fetch"}
+        if sorted(r["n"] for r in spaced) != [16384 // scale, 65536 // scale] or any(
+            set(r["times"]) != routes or any(len(v) != 6 for v in r["times"].values()) for r in spaced
         ):
             problems.append("incomplete spaced calls")
     if cfg.get("lt"):
@@ -655,7 +664,10 @@ def run_android(args, build_record, artifact, extras, header):
         sockets = adb("shell", "cat", "/proc/net/unix", check=False)
         header["devtools_socket"] = (f"webview_devtools_remote_{pid}" in sockets) if pid else None
         header["inspector_attached"] = "not_verified"
-        text = poll(lambda: adb("shell", "cat", ANDROID_LOG, check=False), args.timeout)
+        # The system can kill the app (for example when a provider it uses dies), which would otherwise
+        # leave the runner waiting for DONE until the timeout.
+        text = poll(lambda: adb("shell", "cat", ANDROID_LOG, check=False), args.timeout,
+                    alive=lambda: bool(adb("shell", "pidof", PACKAGE, check=False).strip()))
         pulled = Path(args.out) / f".{args.label}.pull"
         adb("pull", ANDROID_LOG, str(pulled), timeout=120)
         text = pulled.read_text(encoding="utf-8")
@@ -833,7 +845,8 @@ def parse_extras(items):
 
 
 def cmd_run(args):
-    run_once(args, args.variant, args.label, parse_extras(args.extras))
+    extras = {**PHASES[args.phase], **parse_extras(args.extras)} if args.phase else parse_extras(args.extras)
+    run_once(args, args.variant, args.label, extras)
 
 
 PHASES = {
@@ -845,6 +858,14 @@ PHASES = {
     "lt": {"rounds": "0", "ui": "0", "sparse": "0", "lt": "1", "sizes": "32768,65536", "routes": "direct,fetch"},
     "ltanim": {"rounds": "0", "ui": "0", "sparse": "0", "lt": "1", "ltAnim": "1", "sizes": "32768,65536",
                "routes": "direct,fetch"},
+    # Raw-cut study, the `full`, `lt` and `ltanim` phases for `tauri::ipc::Response` bytes: eval (rawdirect, raw
+    # cut above n) and fetch (rawfetch, Tauri's 1,024-byte raw cut), pseudo-random bytes (rand) and the bytes of
+    # the rows JSON (rows). Frame sweep and spaced calls are scaled by 1/8 in bench.ts.
+    "rawfull": {"routes": "rawdirect,rawfetch", "shapes": "rand,rows", "sizes": RAW_SIZES, "ui": "1", "sparse": "1"},
+    "rawlt": {"rounds": "0", "ui": "0", "sparse": "0", "lt": "1", "routes": "rawdirect,rawfetch",
+              "shapes": "rand,rows", "sizes": RAW_LT_SIZES, "ltSizes": RAW_LT_SIZES},
+    "rawltanim": {"rounds": "0", "ui": "0", "sparse": "0", "lt": "1", "ltAnim": "1", "routes": "rawdirect,rawfetch",
+                  "shapes": "rand,rows", "sizes": RAW_LT_SIZES, "ltSizes": RAW_LT_SIZES},
 }
 
 
@@ -920,6 +941,7 @@ def main():
     p = sub.add_parser("run", help="run one variant once")
     common(p)
     target(p)
+    p.add_argument("--phase", choices=sorted(PHASES), help="start from the settings of a matrix phase (see PHASES)")
     p.set_defaults(func=cmd_run)
     p = sub.add_parser("matrix", help="run several variants and phases")
     common(p, variant=False)

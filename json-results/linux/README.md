@@ -107,13 +107,13 @@ python3 cutsweep.py setup --platform linux
 for variant in debug debug-opt release; do
   python3 cutsweep.py build --platform linux --variant "$variant"
 done
-bash ../raw/linux/scripts/linux_study.sh "$out"
+bash ../json-results/linux/scripts/linux_study.sh "$out"
 python3 cutsweep.py check "$out"/*.log "$out"/*/*.log
 python3 analyze.py "$out/full" --csv "$out/full/summary.csv" > "$out/full/analysis.md"
 for dir in "$out" "$out/batched" "$out/boundary" "$out/compare" "$out/small-boundary"; do
   python3 profiles.py "$dir" --csv "$dir/summary.csv" > "$dir/analysis.md"
 done
-python3 ../raw/linux/scripts/linux_memsum.py "$out/memory"
+python3 ../json-results/linux/scripts/linux_memsum.py "$out/memory"
 ```
 
 `linux_study.sh` runs the batched sweep, the full study, the boundary sweep, the 32 vs 64 KiB follow-up, the single-call sweep and the fine boundary, in that order. Its last step calls `linux_memroute.sh` once per route.

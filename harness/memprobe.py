@@ -8,7 +8,7 @@ how much each process grows per GiB of delivered JSON.
 
 Usage:
   python3 memprobe.py --variant release --route direct --shape rows --size 65536 --gib 1.5 \
-      --out ../raw/macos/memory --label mac-m1-release-direct-rows-64k
+      --out ../json-results/macos/memory --label mac-m1-release-direct-rows-64k
 
 Writes <label>.mem.json (build record, settings, samples, summary) and <label>.bench.txt (the app log).
 Keep the window visible during the run.

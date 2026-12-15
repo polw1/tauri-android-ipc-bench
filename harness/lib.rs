@@ -11,6 +11,9 @@
 //   parse  -> the same channel envelope, formatting the message via Tauri's JSON.parse helper
 //   fetch  -> `payload_channel` with the default cut (channel fetch)
 //   binary -> `payload_channel_raw` (channel fetch from 1,024 bytes)
+// Raw-cut study (MAX_RAW_DIRECT_EXECUTE_THRESHOLD), in either mode, on `payload_raw` / `payload_channel_raw`:
+//   rawdirect -> raw cut above n (eval of `new Uint8Array([...]).buffer`)
+//   rawfetch  -> raw cut 0 (channel fetch of the bytes at every size)
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::PathBuf;
@@ -22,7 +25,9 @@ use tauri::{AppHandle, Manager, Webview};
 
 const MAX_BYTES: usize = 1 << 20;
 const SEED_LEN: usize = 8;
-static TEMPLATES: Mutex<Option<HashMap<(bool, usize), (Vec<u8>, usize)>>> = Mutex::new(None);
+static TEMPLATES: Mutex<Option<HashMap<(&'static str, usize), (Vec<u8>, usize)>>> = Mutex::new(None);
+// Fixed xorshift32 state of the `rand` shape; bench.ts generates the same bytes to check every response.
+const RAND_STATE: u32 = 0x9E37_79B9;
 
 /// Builds JSON with an exact size. `rows` simulates records with numbers, booleans and accented text.
 /// Returns the bytes and the position of the 8-hex-digit `s` field.
@@ -65,27 +70,46 @@ fn build(rows: bool, n: usize) -> Result<(Vec<u8>, usize), String> {
     Ok((text.into_bytes(), head.len() - SEED_LEN - 2))
 }
 
+/// `rand` shape, for raw responses only: the 8 seed digits, then pseudo-random bytes (xorshift32), like
+/// compressed or media data. It is not JSON.
+fn build_rand(n: usize) -> (Vec<u8>, usize) {
+    let mut bytes = vec![b'0'; SEED_LEN];
+    let mut x = RAND_STATE;
+    while bytes.len() < n {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        bytes.push(x as u8);
+    }
+    (bytes, 0)
+}
+
 fn bytes_for(shape: &str, n: usize, seed: u32) -> Result<Vec<u8>, String> {
     if n < 64 || n > MAX_BYTES {
         return Err(format!("tamanho fora da faixa: {n}"));
     }
-    let rows = match shape {
-        "rows" => true,
-        "str" => false,
+    let kind = match shape {
+        "rows" => "rows",
+        "str" => "str",
+        "rand" => "rand",
         _ => return Err(format!("formato desconhecido: {shape}")),
     };
     let mut guard = TEMPLATES.lock().unwrap();
     let cache = guard.get_or_insert_with(HashMap::new);
-    if !cache.contains_key(&(rows, n)) {
-        cache.insert((rows, n), build(rows, n)?);
+    if !cache.contains_key(&(kind, n)) {
+        let template = if kind == "rand" { build_rand(n) } else { build(kind == "rows", n)? };
+        cache.insert((kind, n), template);
     }
-    let (template, at) = &cache[&(rows, n)];
+    let (template, at) = &cache[&(kind, n)];
     let mut bytes = template.clone();
     bytes[*at..*at + SEED_LEN].copy_from_slice(format!("{seed:08x}").as_bytes());
     Ok(bytes)
 }
 
 fn raw_json(shape: &str, n: usize, seed: u32) -> Result<Box<RawValue>, String> {
+    if shape == "rand" {
+        return Err("rand is a raw-only shape".into());
+    }
     let bytes = bytes_for(shape, n, seed)?;
     // The text is already valid JSON. RawValue keeps the exact size in the response.
     RawValue::from_string(String::from_utf8(bytes).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
@@ -94,6 +118,12 @@ fn raw_json(shape: &str, n: usize, seed: u32) -> Result<Box<RawValue>, String> {
 #[tauri::command]
 fn set_cut(n: usize) {
     tauri::ipc::set_json_direct_execute_threshold(n);
+}
+
+/// Raw-cut study: sets the byte size from which raw responses (`tauri::ipc::Response`) go through the fetch.
+#[tauri::command]
+fn set_raw_cut(n: usize) {
+    tauri::ipc::set_raw_direct_execute_threshold(n);
 }
 
 /// `parse` route: direct delivery through `format_raw`, which uses JSON.parse('...') for objects > 10 KiB.
@@ -235,6 +265,7 @@ pub fn run() {
         .manage(Bench { args, log: Mutex::new(None), checkpoint: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             set_cut,
+            set_raw_cut,
             set_parse,
             payload,
             payload_raw,

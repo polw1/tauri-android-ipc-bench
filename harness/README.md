@@ -86,7 +86,7 @@ python3 cutsweep.py setup --platform macos
 python3 cutsweep.py matrix --platform macos --build --label mac-<machine>
 ```
 
-The [macOS study](../raw/macos/README.md) includes the Windows-matched single-call schedule and a batched latency sweep for the 1 ms WKWebView timer.
+The [macOS study](../json-results/macos/README.md) includes the Windows-matched single-call schedule and a batched latency sweep for the 1 ms WKWebView timer.
 
 On desktop, the binary runs with `log=<file> exit=1` plus the benchmark settings, and it quits by itself at the end. **Keep the window visible and in front** during the run: occluded or minimized windows can throttle timers.
 
@@ -101,7 +101,7 @@ python3 cutsweep.py matrix --platform ios --build --device <UDID> --label iphone
 python3 cutsweep.py matrix --platform ios --ios-target aarch64-sim --build --simulator "iPhone 16" --label ios-sim
 ```
 
-Launch settings go to the app as `key=value` process arguments (`devicectl device process launch … key=value`). The log is copied from the app's data container (`Documents/cutsweep/cutsweep.log`) with `xcrun devicectl device copy from`. Keep the device unlocked with the app in front. The [iPhone study](../raw/ios/README.md) includes the full schedule and single-call and batched results. On iOS, the native app saves completed cells between timed intervals. A WebKit renderer restart is recorded as `WEBVIEW_RESUME`; the next renderer repeats the interrupted cell from warm-up.
+Launch settings go to the app as `key=value` process arguments (`devicectl device process launch … key=value`). The log is copied from the app's data container (`Documents/cutsweep/cutsweep.log`) with `xcrun devicectl device copy from`. Keep the device unlocked with the app in front. The [iPhone study](../json-results/ios/README.md) includes the full schedule and single-call and batched results. On iOS, the native app saves completed cells between timed intervals. A WebKit renderer restart is recorded as `WEBVIEW_RESUME`; the next renderer repeats the interrupted cell from warm-up.
 
 ### Linux (WebKitGTK)
 
@@ -110,7 +110,7 @@ python3 cutsweep.py setup --platform linux
 python3 cutsweep.py matrix --platform linux --build --label linux-<machine>
 ```
 
-The [Linux study](../raw/linux/README.md) includes the full schedule, single-call and batched results, and memory runs. Those runs sample the RSS of the WebKit processes with `raw/linux/scripts/linux_memroute.sh`.
+The [Linux study](../json-results/linux/README.md) includes the full schedule, single-call and batched results, and memory runs. Those runs sample the RSS of the WebKit processes with `json-results/linux/scripts/linux_memroute.sh`.
 
 ### Single runs, settings and re-checks
 
@@ -122,7 +122,9 @@ python3 cutsweep.py check ../raw-profiles/*.log
 
 `key=value` settings (see `readConfig` in `bench.ts`): `mode`, `sizes`, `shapes`, `routes`, `rounds`, `iters`, `warm`, `batch`, `ui`, `sparse`, `lt`, `ltAnim`, `ltSizes`, `ltRounds`, `ltIters`. `matrix --phases latency,lt,ltanim` adds the UI-blocking passes. The Android Looper column is `-1` on other platforms. `--repeat N` repeats the matrix and rotates the variant order.
 
-Use `--phases full,lt,ltanim` to reproduce the complete Android test schedule. The `full` phase uses 14 payload sizes from 8 KiB to 1 MiB, four routes, the large-payload frame sweep and spaced calls. The two remaining phases measure per-call blocking at 32 and 64 KiB with CSS off and on. The Windows commands and results are in the [Windows study](../raw/windows/README.md).
+Use `--phases full,lt,ltanim` to reproduce the complete Android test schedule. The `full` phase uses 14 payload sizes from 8 KiB to 1 MiB, four routes, the large-payload frame sweep and spaced calls. The two remaining phases measure per-call blocking at 32 and 64 KiB with CSS off and on. The Windows commands and results are in the [Windows study](../json-results/windows/README.md).
+
+Use `--phases rawfull,rawlt,rawltanim` for the raw-cut study of `MAX_RAW_DIRECT_EXECUTE_THRESHOLD` (1,024 bytes in Tauri 2.13.0), which routes `tauri::ipc::Response` bytes. The patch makes that cut adjustable too (`set_raw_cut`). The route `rawdirect` raises the raw cut above every size, so Tauri evaluates `new Uint8Array([…]).buffer`; `rawfetch` keeps Tauri's raw cut, so the WebView fetches the bytes from 1,024 bytes. The shapes are `rand`, pseudo-random bytes like compressed or media data, and `rows`, the bytes of the `rows` JSON. Every size of the JSON schedule is scaled by 1,024 / 8,192: 14 latency sizes from 1 KiB to 128 KiB, the frame sweep at 2, 8, 32 and 128 KiB, spaced calls at 2 and 8 KiB and route controls at 1,023 / 1,024 bytes. `rawlt` and `rawltanim` measure per-call blocking at 8 and 16 KiB (`sizes=… ltSizes=…` to change). `analyze.py` gives raw logs the same tables, with the routes named `direct` and `fetch`. See the [Android raw study](../raw-results/android/README.md) and the [Windows raw study](../raw-results/windows/README.md).
 
 ### Memory over long runs (macOS)
 
@@ -130,7 +132,7 @@ Use `--phases full,lt,ltanim` to reproduce the complete Android test schedule. T
 python3 memprobe.py --variant release --route direct --shape rows --size 65536 --gib 2 --out ../raw-profiles/memory --label mac-direct-rows-64k
 ```
 
-`memprobe.py` runs the macOS binary with one route, shape and size until the given volume of JSON has been delivered. Every 0.5 s it samples `phys_footprint` of the app and of the WebKit GPU, WebContent and Networking processes started for it. After `DONE` it keeps sampling the idle page for `--hold` seconds, 15 by default. It writes `<label>.mem.json` with the samples and a summary, including the growth in MiB per GiB delivered, and `<label>.bench.txt` with the app log. iOS does not expose WebContent memory to the host. There, run long single-route `cutsweep.py run` passes and count `WEBVIEW_RESUME` lines, as in the [iPhone study](../raw/ios/README.md#memory).
+`memprobe.py` runs the macOS binary with one route, shape and size until the given volume of JSON has been delivered. Every 0.5 s it samples `phys_footprint` of the app and of the WebKit GPU, WebContent and Networking processes started for it. After `DONE` it keeps sampling the idle page for `--hold` seconds, 15 by default. It writes `<label>.mem.json` with the samples and a summary, including the growth in MiB per GiB delivered, and `<label>.bench.txt` with the app log. iOS does not expose WebContent memory to the host. There, run long single-route `cutsweep.py run` passes and count `WEBVIEW_RESUME` lines, as in the [iPhone study](../json-results/ios/README.md#memory).
 
 ## Analysis
 
@@ -139,12 +141,12 @@ python3 memprobe.py --variant release --route direct --shape rows --size 65536 -
 - the rows where the variant changes the faster route;
 - a 64 KiB cut summary per environment and variant: the worst paired gain below 64 KiB, the cases where eval is not faster, and the sizes ≥ 64 KiB where eval is still faster.
 
-`analyze.py` generates the detailed Android, Windows, macOS and iOS study tables, including the UI and spaced-call results. Give it the directory of study logs, such as `../raw/android` or `../raw/windows/full`.
+`analyze.py` generates the detailed Android, Windows, macOS and iOS study tables, including the UI and spaced-call results. Give it the directory of study logs, such as `../json-results/android` or `../json-results/windows/full`, and `--md` / `--csv` to write the report and the statistics as UTF-8 files.
 
 ## Files
 
 - `lib.rs`, `main.rs`, `build.rs`, `bench.ts`, `MainActivity.kt`, `capabilities.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, `cutsweep-rules.pro` (R8 keep rule for the Android JavaScript interface)
-- `tauri-bench.patch`: runtime-adjustable cut, optional `format_raw` delivery, CORS preflight fix
+- `tauri-bench.patch`: runtime-adjustable JSON and raw cuts, optional `format_raw` delivery, CORS preflight fix
 - `cutsweep.py`: setup, build, run, matrix, check. `profiles.py`, `analyze.py`: analysis. `memprobe.py`: WebKit memory on macOS
 
-The Android logs in `../raw/android/` were collected with the scripts of commit `d9c0069` (`setup.sh`, `build.sh`, `run.py`, `run-matrix.sh`), which `cutsweep.py` replaces. Logs written by `cutsweep.py` record the harness commit and `sources_sha256`, a hash of the app sources as checked out. A Windows checkout with CRLF line endings therefore hashes differently from the same commit on macOS. Each study README names the commit that matches its hash.
+The Android logs in `../json-results/android/` were collected with the scripts of commit `d9c0069` (`setup.sh`, `build.sh`, `run.py`, `run-matrix.sh`), which `cutsweep.py` replaces. Logs written by `cutsweep.py` record the harness commit and `sources_sha256`, a hash of the app sources as checked out. A Windows checkout with CRLF line endings therefore hashes differently from the same commit on macOS. Each study README names the commit that matches its hash.

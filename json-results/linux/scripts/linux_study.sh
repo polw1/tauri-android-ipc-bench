@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux (WebKitGTK) study with the macOS schedule (raw/macos/README.md, "Reproduce").
+# Linux (WebKitGTK) study with the macOS schedule (json-results/macos/README.md, "Reproduce").
 # Usage: linux_study.sh <results dir>
 # Builds must already exist (cutsweep.py build --platform linux --variant ...).
 set -u

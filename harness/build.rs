@@ -19,6 +19,7 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "set_cut",
+            "set_raw_cut",
             "set_parse",
             "payload",
             "payload_raw",

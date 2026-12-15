@@ -137,24 +137,24 @@ In the separate 1 MiB phone runs, the median longest Android Looper message unde
 - Sequential calls without concurrent load.
 - Two synthetic JSON shapes.
 - Emulator absolute times reflect the host CPU.
-- The Raw (1,024-byte) cut and the JS → Rust direction were not evaluated.
+- The JS → Rust direction was not evaluated. The Raw (1,024-byte) cut has its own study: [raw-results/android](../../raw-results/android/README.md).
 
 ## Files
 
-- [`raw/android/`](./): one log per run. `<env>.log` is the latency sweep, `-parse` the `parse` supplement, `-lt` UI blocking without animation, and `-ltanim` UI blocking with the CSS animation. Each log starts with a `DEVICE` line (model, API, WebView, build fingerprint, thermal status, APK SHA-256) and then one JSON record per line: `ROUTE` checks, `LAT` per-call timings in ms, `UI`, `SPARSE`, `LT`. Device serials were replaced with `phone-realme` / `phone-galaxy`.
-- [`raw/android/analysis.md`](analysis.md): every table generated from the logs. [`raw/android/summary.csv`](summary.csv): per environment, shape and size statistics.
+- [`json-results/android/`](./): one log per run. `<env>.log` is the latency sweep, `-parse` the `parse` supplement, `-lt` UI blocking without animation, and `-ltanim` UI blocking with the CSS animation. Each log starts with a `DEVICE` line (model, API, WebView, build fingerprint, thermal status, APK SHA-256) and then one JSON record per line: `ROUTE` checks, `LAT` per-call timings in ms, `UI`, `SPARSE`, `LT`. Device serials were replaced with `phone-realme` / `phone-galaxy`.
+- [`json-results/android/analysis.md`](analysis.md): every table generated from the logs. [`json-results/android/summary.csv`](summary.csv): per environment, shape and size statistics.
 - [`harness/`](../../harness/): the app (`lib.rs`, `bench.ts`, `MainActivity.kt`, `capabilities.json`, `build.rs`), the tauri patch, `cutsweep.py` (setup, build, run), `analyze.py` and `profiles.py`.
 
 ### Reproducing
 
-Needs Python 3.9+, Node.js, Rust with the `aarch64-linux-android`/`x86_64-linux-android` targets, the Android SDK and NDK and JDK 17+. The logs in `raw/android/` were collected with the scripts of commit `d9c0069`; `harness/cutsweep.py` replaces them and also builds release and optimized-debug variants and runs on Windows, macOS, iOS and Linux ([`harness/README.md`](../../harness/README.md)).
+Needs Python 3.9+, Node.js, Rust with the `aarch64-linux-android`/`x86_64-linux-android` targets, the Android SDK and NDK and JDK 17+. The logs in `json-results/android/` were collected with the scripts of commit `d9c0069`; `harness/cutsweep.py` replaces them and also builds release and optimized-debug variants and runs on Windows, macOS, iOS and Linux ([`harness/README.md`](../../harness/README.md)).
 
 ```bash
 # From the repository root
 cd harness
 export ANDROID_HOME=... JAVA_HOME=...
 python3 cutsweep.py setup --platform android      # Tauri 2.13.0 project + patched tauri crate in ./build
-python3 cutsweep.py build --platform android --variant debug-opt   # the setting of the logs in raw/android/
+python3 cutsweep.py build --platform android --variant debug-opt   # the setting of the logs in json-results/android/
 python3 cutsweep.py run --platform android --variant debug-opt --serial <device-serial> --label mydevice --out ../raw-profiles/android
 python3 analyze.py ../raw-profiles/android --csv ../raw-profiles/android/summary.csv > ../raw-profiles/android/analysis.md
 ```

@@ -1,6 +1,6 @@
 # Tauri IPC threshold benchmark
 
-> **Scope.** These recommendations apply to the devices used in the tests: two Android phones and six Android emulators, one Windows 11 machine, one Apple M1 Mac, one iPhone 15 Pro Max and one Linux machine. Each platform's study lists the models and versions. Other hardware, OS versions and WebView versions were not measured and may favor a different threshold.
+> **Scope.** These recommendations apply to the devices used in the tests: two Android phones and six Android emulators, one Windows 11 machine, one Apple M1 Mac, one iPhone 15 Pro Max and one Linux machine. The raw-bytes study ran on the two phones and the Windows machine only. Each platform's study lists the models and versions. Other hardware, OS versions and WebView versions were not measured and may favor a different threshold.
 
 ## What we did
 
@@ -13,7 +13,11 @@ The constant `MAX_JSON_DIRECT_EXECUTE_THRESHOLD` chooses the route. Payloads sma
 
 On each platform we sent payloads from 8 KiB to 1 MiB through both routes and timed every call. Each size was measured with two JSON shapes, one long string and an array of small records. The goal was to find **the largest threshold with no losses**: the largest value at which every payload below it was at least as fast through direct delivery as through fetch. A higher threshold would make some payloads slower.
 
+A second study did the same for raw bytes, which have their own threshold. See [Raw-bytes threshold](#raw-bytes-threshold).
+
 ## Results (release builds)
+
+### JSON (`MAX_JSON_DIRECT_EXECUTE_THRESHOLD`, 8 KiB today)
 
 | Platform | WebView | Largest threshold with no losses | Effect of a 64 KiB threshold | Recommendation |
 |---|---|---:|---|---|
@@ -26,6 +30,21 @@ On each platform we sent payloads from 8 KiB to 1 MiB through both routes and ti
 - The effect column covers the payloads that a 64 KiB threshold moves to direct delivery, from 8,192 to 65,535 bytes. 48 KiB is a payload size, not a threshold. It is the largest measured size in that range.
 - Android ran optimized Rust (`opt-level=3`) in a debug APK, as in the original study. The other platforms used the standard Cargo release profile.
 - WebKit rounds timers to 1 ms. The macOS, iOS and Linux limits therefore come from runs that time 10 or 32 calls per sample. Batching makes direct delivery look slightly slower, so these limits are lower bounds. With one call per sample, the first measured loss for records came at 16–32 KiB.
+
+### Raw bytes (`MAX_RAW_DIRECT_EXECUTE_THRESHOLD`, 1 KiB today)
+
+| Platform | WebView | Largest threshold with no losses | Effect of a 16 KiB threshold | Recommendation |
+|---|---|---:|---|---|
+| Android | Android System WebView 158 | 16 KiB | 5.30 ms faster per call (median); worst case still 1.35 ms faster | **16 KiB** |
+| Windows | WebView2 158 | 16 KiB | 1.75 ms faster per call (median); worst case still 1.00 ms faster | **16 KiB** |
+| macOS | WKWebView | not measured | — | **1 KiB (no change)** |
+| iOS | WKWebView | not measured | — | **1 KiB (no change)** |
+| Linux | WebKitGTK | not measured | — | **1 KiB (no change)** |
+
+- The thresholds tested are powers of two. 16 KiB had no losses on any device. 32 KiB made some payloads slower on both phones and on Windows.
+- The effect column covers the payloads that a 16 KiB threshold moves to direct delivery, from 1,024 to 16,383 bytes, with pseudo-random bytes and the bytes of a JSON document.
+- Android: two phones, invoke responses, optimized Rust (`opt-level=3`) in a debug APK, as in the JSON study.
+- Windows: release profile, `Channel::send` messages, the only raw path the threshold affects there.
 
 ## Recommendation
 
@@ -46,15 +65,39 @@ const MAX_JSON_DIRECT_EXECUTE_THRESHOLD: usize = 8192;
 
 The studies also measured UI blocking, messages up to 1 MiB, calls after an idle period and memory in long runs. None of these results changes the recommendation.
 
+## Raw-bytes threshold
+
+Bytes returned as `tauri::ipc::Response`, or sent through a `Channel` as raw bytes, use a second constant, `MAX_RAW_DIRECT_EXECUTE_THRESHOLD`, 1 KiB in Tauri 2.13.0. Below it, Rust writes the bytes into a script, `new Uint8Array([…]).buffer`, one decimal number per byte. From 1 KiB the WebView fetches them. The two thresholds are independent: each response is either JSON or raw.
+
+Raw responses carry files and downloads: the fs plugin's `readFile` and `FileHandle.read`, and every body chunk of the http plugin's `fetch`. The study repeated the JSON tests with every size divided by 8, from 1 KiB to 128 KiB, and two contents: pseudo-random bytes, like compressed files and media, and the bytes of a JSON document.
+
+The results are in the [release summary](#raw-bytes-max_raw_direct_execute_threshold-1-kib-today). The recommendation:
+
+```rust
+// crates/tauri/src/ipc/channel.rs
+#[cfg(any(target_os = "android", windows))]
+const MAX_RAW_DIRECT_EXECUTE_THRESHOLD: usize = 16384;
+#[cfg(not(any(target_os = "android", windows)))]
+const MAX_RAW_DIRECT_EXECUTE_THRESHOLD: usize = 1024;
+```
+
+- **The content barely matters.** The script grows with the number of bytes, not with what they are, so both contents gave the same threshold, 16 KiB, on both phones and on Windows.
+- **The Galaxy gains the most.** A fetch cost 40–55 ms there and direct delivery of 1 KiB 22.5 ms, so up to 12 KiB direct delivery saved 4–31 ms per call.
+- **No UI cost up to 16 KiB.** With and without the CSS animation, direct delivery at 8–16 KiB caused no long tasks. One direct call out of 2,280 dropped a frame, in the Windows follow-up; fetch calls dropped four on the Galaxy. At 128 KiB direct delivery cost one missed frame per call on the Galaxy, so large responses keep using fetch.
+- **On Windows only `Channel` messages change.** Invoke responses travel in the `ipc://` request there, so the fs and http plugins are not affected. Unoptimized debug builds favored 4 KiB.
+- **macOS, iOS and Linux were not measured for raw bytes.**
+
 ## Studies
 
 | Platform | Study | Measured calls |
 |---|---|---|
-| Android | [Android study](raw/android/README.md) | 132,432 invoke responses |
-| Windows | [Windows study](raw/windows/README.md) | 29,808 channel messages in the full study |
-| macOS | [macOS study](raw/macos/README.md) | 71,592 single-call and 35,440 batched samples |
-| iOS | [iPhone study](raw/ios/README.md) | 71,592 single-call, 35,440 batched and 87,440 memory-run samples |
-| Linux | [Linux study](raw/linux/README.md) | 71,592 single-call, 35,440 batched and 58,320 memory-run samples |
+| Android | [Android study](json-results/android/README.md) | 132,432 invoke responses |
+| Windows | [Windows study](json-results/windows/README.md) | 29,808 channel messages in the full study |
+| macOS | [macOS study](json-results/macos/README.md) | 71,592 single-call and 35,440 batched samples |
+| iOS | [iPhone study](json-results/ios/README.md) | 71,592 single-call, 35,440 batched and 87,440 memory-run samples |
+| Linux | [Linux study](json-results/linux/README.md) | 71,592 single-call, 35,440 batched and 58,320 memory-run samples |
+| Android, raw bytes | [Android raw study](raw-results/android/README.md) | 15,888 invoke responses |
+| Windows, raw bytes | [Windows raw study](raw-results/windows/README.md) | 15,888 channel messages in the full study, plus 23,304 in the profile and follow-up sweeps |
 
 Each study has the per-call logs, `analysis.md` reports and CSV files.
 
@@ -74,4 +117,4 @@ py run_windows.py
 
 Each run writes six validated logs, `analysis.md` and `summary.csv` to a new folder under `raw-profiles/windows/`. The scripts run locally without an LLM or API key. [Prerequisites](harness/README.md#requirements)
 
-For Android, follow the [device setup and reproduction commands](raw/android/README.md#reproducing). The macOS, iOS and Linux commands are in the [macOS study](raw/macos/README.md#reproduce), the [iPhone study](raw/ios/README.md#reproduce) and the [Linux study](raw/linux/README.md#reproduce). The [harness guide](harness/README.md) documents build profiles, individual phases, estimators and log checks.
+For Android, follow the [device setup and reproduction commands](json-results/android/README.md#reproducing). The macOS, iOS and Linux commands are in the [macOS study](json-results/macos/README.md#reproduce), the [iPhone study](json-results/ios/README.md#reproduce) and the [Linux study](json-results/linux/README.md#reproduce). The [harness guide](harness/README.md) documents build profiles, individual phases, estimators and log checks.

@@ -17,8 +17,11 @@ declare global {
   }
 }
 
-type Route = 'direct' | 'parse' | 'fetch' | 'binary';
-type Shape = 'str' | 'rows';
+// rawdirect / rawfetch: the raw-cut study (MAX_RAW_DIRECT_EXECUTE_THRESHOLD). Both return the bytes of a
+// `tauri::ipc::Response`; the timer stops at the delivered ArrayBuffer, which is checked afterwards.
+type Route = 'direct' | 'parse' | 'fetch' | 'binary' | 'rawdirect' | 'rawfetch';
+// rand: pseudo-random bytes, only for the raw routes (it is not JSON).
+type Shape = 'str' | 'rows' | 'rand';
 // invoke: the command response, which only Android delivers through the cut.
 // channel: tauri::ipc::Channel::send, which applies the cut on every platform.
 type Mode = 'invoke' | 'channel';
@@ -26,6 +29,14 @@ type Mode = 'invoke' | 'channel';
 const DEFAULT_CUT = 8192;
 const RAW_CUT = 1024;
 const HIGH_CUT = 1 << 22;
+const isRaw = (route: Route) => route === 'rawdirect' || route === 'rawfetch';
+// Large-message frame sweep and spaced calls of the JSON study. The raw-cut study (every route raw) scales
+// them by RAW_CUT / DEFAULT_CUT (1/8), so each test sits at the same multiple of the current cut:
+// frames at 2, 8, 32 and 128 KiB, spaced calls at 2 and 8 KiB.
+const UI_SIZES = [16384, 65536, 262144, 1048576];
+const SPARSE_SIZES = [16384, 65536];
+const rawStudy = () => cfg.routes.every(isRaw);
+const scaled = (sizes: number[]) => rawStudy() ? sizes.map(n => n * RAW_CUT / DEFAULT_CUT) : sizes;
 const status = document.querySelector('#status')!;
 const decoder = new TextDecoder();
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -126,6 +137,7 @@ window.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
 };
 
 let cut = DEFAULT_CUT;
+let rawCut = RAW_CUT;
 let parse = false;
 async function setCut(value: number) {
   if (cut !== value) {
@@ -134,10 +146,20 @@ async function setCut(value: number) {
   }
 }
 
-// Sets the cut and the eval mode for the route, outside the timed interval.
+async function setRawCut(value: number) {
+  if (rawCut !== value) {
+    await invoke('set_raw_cut', {n: value});
+    rawCut = value;
+  }
+}
+
+// Sets the cuts and the eval mode for the route, outside the timed interval. `rawdirect` raises the raw cut
+// above every size; `rawfetch` and the other routes keep Tauri's default raw cut, as `fetch` keeps the
+// default JSON cut.
 async function prepare(route: Route) {
   const direct = route === 'direct' || route === 'parse';
   await setCut(direct ? HIGH_CUT : DEFAULT_CUT);
+  await setRawCut(route === 'rawdirect' ? HIGH_CUT : RAW_CUT);
   if (parse !== (route === 'parse')) {
     await invoke('set_parse', {on: route === 'parse'});
     parse = route === 'parse';
@@ -173,7 +195,7 @@ function channelCall(cmd: string, args: Record<string, unknown>): Promise<any> {
 }
 
 async function call(route: Route, shape: Shape, n: number, seed: number) {
-  const binary = route === 'binary';
+  const binary = route === 'binary' || isRaw(route);
   let value: any;
   if (cfg.mode === 'channel') {
     value = await channelCall(binary ? 'payload_channel_raw' : 'payload_channel', {shape, n, seed});
@@ -181,11 +203,41 @@ async function call(route: Route, shape: Shape, n: number, seed: number) {
     value = await invoke(binary ? 'payload_raw' : 'payload', {shape, n, seed});
   }
   if (!binary) return value;
-  if (!(value instanceof ArrayBuffer)) fail('binary: not an ArrayBuffer');
+  if (!(value instanceof ArrayBuffer)) fail(`${route}: not an ArrayBuffer`);
+  if (isRaw(route)) return value;
   return JSON.parse(decoder.decode(value));
 }
 
+// The bytes of the `rand` shape after the 8 seed digits: the same xorshift32 stream as lib.rs.
+const randTemplates: Record<number, Uint8Array> = {};
+function randBytes(n: number) {
+  let bytes = randTemplates[n];
+  if (!bytes) {
+    bytes = new Uint8Array(n);
+    let x = 0x9E3779B9;
+    for (let i = 8; i < n; i++) {
+      x = (x ^ (x << 13)) >>> 0;
+      x = (x ^ (x >>> 17)) >>> 0;
+      x = (x ^ (x << 5)) >>> 0;
+      bytes[i] = x & 255;
+    }
+    randTemplates[n] = bytes;
+  }
+  return bytes;
+}
+
 function check(value: any, shape: Shape, n: number, seed: number) {
+  // Raw routes: every byte, outside the timed interval.
+  if (value instanceof ArrayBuffer) {
+    if (value.byteLength !== n) fail(`bytes ${shape}/${n}: ${value.byteLength}`);
+    if (shape !== 'rand') return check(JSON.parse(decoder.decode(value)), shape, n, seed);
+    const got = new Uint8Array(value);
+    const hex = seed.toString(16).padStart(8, '0');
+    for (let i = 0; i < 8; i++) if (got[i] !== hex.charCodeAt(i)) fail(`seed rand/${n}`);
+    const want = randBytes(n);
+    for (let i = 8; i < n; i++) if (got[i] !== want[i]) fail(`byte ${i} rand/${n}`);
+    return;
+  }
   if (!value || value.s !== seed.toString(16).padStart(8, '0')) fail(`seed ${shape}/${n}`);
   if (shape === 'str') {
     if (typeof value.p !== 'string' || value.p.length !== n - 23) fail(`body str/${n}`);
@@ -252,6 +304,8 @@ const round3 = (ms: number) => Math.round(ms * 1000) / 1000;
 
 async function routeCheck() {
   const controls: [Route, Shape, number][] = [['fetch', 'str', 8191], ['fetch', 'str', 8192]];
+  // Raw-cut study: the default raw cut at 1,023 / 1,024 bytes, as the JSON cut at 8,191 / 8,192.
+  if (cfg.routes.some(isRaw)) controls.push(['rawfetch', 'rand', RAW_CUT - 1], ['rawfetch', 'rand', RAW_CUT]);
   for (const shape of cfg.shapes) for (const n of cfg.sizes) for (const route of cfg.routes) controls.push([route, shape, n]);
   for (const [route, shape, n] of controls) {
     const before = fetches;
@@ -270,8 +324,8 @@ async function routeCheck() {
       if (probe) JSON.parse = originalParse;
     }
     const used = fetches - before;
-    const expected = route === 'direct' || route === 'parse' || (route === 'fetch' && n < DEFAULT_CUT) ||
-      (route === 'binary' && n < RAW_CUT) ? 0 : 1;
+    const expected = route === 'direct' || route === 'parse' || route === 'rawdirect' ||
+      (route === 'fetch' && n < DEFAULT_CUT) || ((route === 'binary' || route === 'rawfetch') && n < RAW_CUT) ? 0 : 1;
     log('ROUTE', {route, shape, n, fetches: used, parses: probe ? parses : undefined});
     if (used !== expected) fail(`route ${route}/${shape}/${n}: fetches=${used}`);
     if (probe && parses !== Number(route === 'parse' && n > 10240)) {
@@ -326,7 +380,7 @@ async function uiCost() {
   B.uiMonitor(true);
   try {
     for (const shape of cfg.shapes) {
-      for (const n of [16384, 65536, 262144, 1048576]) {
+      for (const n of scaled(UI_SIZES)) {
         if (skipCommittedBlock()) continue;
         const rows = byRoute<{ms: number, mainUs: number, rafMs: number}>();
         for (let i = -2; i < 15; i++) {
@@ -509,19 +563,24 @@ async function longTasks() {
 }
 
 // Spaced calls: Chromium's preflight cache expires after 5 s without Access-Control-Max-Age.
+// The raw-cut study spaces `rand` bytes instead of JSON strings.
 async function sparse() {
-  for (const n of [16384, 65536]) {
+  const raw = rawStudy();
+  const pair: Route[] = raw ? ['rawdirect', 'rawfetch'] : ['direct', 'fetch'];
+  const shape: Shape = raw ? 'rand' : 'str';
+  for (const n of scaled(SPARSE_SIZES)) {
     if (skipCommittedBlock()) continue;
-    const times: Record<string, number[]> = {direct: [], fetch: []};
+    const times: Record<string, number[]> = {};
+    for (const route of pair) times[route] = [];
     for (let i = 0; i < 6; i++) {
-      for (const route of rotate(['direct', 'fetch'] as Route[], i)) {
+      for (const route of rotate(pair, i)) {
         await prepare(route);
         status.textContent = `spaced · ${n} B · ${route} · ${i + 1}/6`;
         await wait(6500);
-        times[route].push(round3(await timed(route, 'str', n)));
+        times[route].push(round3(await timed(route, shape, n)));
       }
     }
-    log('SPARSE', {n, times});
+    log('SPARSE', raw ? {shape, n, times} : {n, times});
     await flush();
   }
 }
@@ -551,6 +610,7 @@ async function main() {
     samples = resume.samples;
     seed = resume.seed;
     await invoke('set_parse', {on: false});
+    await invoke('set_raw_cut', {n: RAW_CUT});
     log('WEBVIEW_RESUME', {committed, samples, nextSeed: seed});
     // Append the marker without changing the last completed checkpoint.
     blocks = committed;
@@ -559,6 +619,9 @@ async function main() {
   } else {
     log('ENV', {...env, build: profile, run: env.run ?? null, userAgent: navigator.userAgent, cfg, aclRetries: retries});
     await flush();
+  }
+  if (cfg.shapes.includes('rand') && !cfg.routes.every(isRaw)) {
+    fail('shape rand is raw-only: use routes=rawdirect,rawfetch');
   }
   if (cfg.mode === 'invoke' && build.os !== 'android') {
     fail(`mode=invoke: on ${build.os} invoke responses do not go through the JSON cut; use mode=channel`);

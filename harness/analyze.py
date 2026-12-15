@@ -1,6 +1,10 @@
 """Summarizes the benchmark logs and evaluates candidate cuts.
 
-Usage: python3 analyze.py ../raw --csv ../raw/summary.csv > ../raw/analysis.md
+Usage: python3 analyze.py ../json-results --csv ../json-results/summary.csv --md ../json-results/analysis.md
+
+Raw-cut study: logs whose routes are `rawdirect,rawfetch` (MAX_RAW_DIRECT_EXECUTE_THRESHOLD, 1,024 bytes) get the
+same tables, with the routes named `direct` and `fetch`, the shapes `rand` and `rows`, cases from 1,024 bytes and
+candidate cuts of 2 to 64 KiB.
 
 Estimators. Chromium timers (Android, WebView2) resolve 0.1 ms or better: each cell uses the median of the
 per-round medians and the rounds won. WebKit rounds performance.now() to 1 ms (`timerMs` in ENV.cfg >= 0.5).
@@ -13,10 +17,19 @@ import argparse
 import csv
 import json
 import math
+import sys
 from pathlib import Path
 from statistics import mean, median, stdev
 
 CANDIDATES = [16384, 32768, 65536, 131072, 262144, 524288]
+# The JSON study (MAX_JSON_DIRECT_EXECUTE_THRESHOLD) and the raw-cut study (MAX_RAW_DIRECT_EXECUTE_THRESHOLD):
+# current cut, candidate cuts and payload shapes. main() picks one from the logs.
+STUDIES = {
+    "json": {"base": 8192, "candidates": CANDIDATES, "shapes": ["str", "rows"], "spaced": "str"},
+    "raw": {"base": 1024, "candidates": [c // 8 for c in CANDIDATES], "shapes": ["rand", "rows"], "spaced": "rand"},
+}
+STUDY = STUDIES["json"]
+RAW_NAMES = {"rawdirect": "direct", "rawfetch": "fetch"}
 ORDER = ["realme", "galaxy", "api27", "api29", "api31", "api33", "api35", "api36"]
 ROUTES = ["direct", "parse", "fetch", "binary"]
 # Two-sided 95% Student t quantiles by degrees of freedom.
@@ -95,7 +108,29 @@ def load(path):
             data["routes"].append(record)
         elif tag in ("DONE", "FAILED"):
             data["end"] = tag
+    routes = data.get("env", {}).get("cfg", {}).get("routes", [])
+    if routes and set(routes) <= set(RAW_NAMES):
+        rename_raw(data)
     return data
+
+
+def rename_raw(data):
+    """Raw-cut study logs: `rawdirect` / `rawfetch` become `direct` / `fetch`, so the JSON tables apply."""
+    data["raw"] = True
+    for rec in data["lat"] + data["sparse"]:
+        rec["times"] = {RAW_NAMES[k]: v for k, v in rec["times"].items()}
+    for rec in data["ui"]:
+        rec["rows"] = {RAW_NAMES[k]: v for k, v in rec["rows"].items()}
+    for row in data["lt"]:
+        row["route"] = RAW_NAMES[row["route"]]
+
+
+def sizes_text(sizes):
+    """`32 and 64 KiB` for the per-call blocking sizes."""
+    sizes = sorted(sizes)
+    if all(n % 1024 == 0 and n < 1 << 20 for n in sizes):
+        return " and ".join(str(n // 1024) for n in sizes) + " KiB"
+    return " and ".join(size_label(n) for n in sizes)
 
 
 def latency_table(data):
@@ -154,8 +189,8 @@ def cross_cuts(tables, route):
     print(f"\n### `{route}` vs `fetch` · environments: {', '.join(envs)}\n")
     print(f"| Cut | Cases below the cut | Median gain (ms) | Worst case (ms) | Cases where `{route}` is not faster |")
     print("|---|---:|---:|---:|---|")
-    for cut in CANDIDATES:
-        cases = [(l, shape, n, row) for l in envs for (shape, n), row in tables[l].items() if 8192 <= n < cut]
+    for cut in STUDY["candidates"]:
+        cases = [(l, shape, n, row) for l in envs for (shape, n), row in tables[l].items() if STUDY["base"] <= n < cut]
         if not cases:
             continue
         gains = sorted(row[gain_key] for *_, row in cases)
@@ -170,11 +205,20 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("dir")
     parser.add_argument("--csv")
+    parser.add_argument("--md", help="write the report to this file (UTF-8) instead of stdout")
     args = parser.parse_args()
+    # UTF-8 whatever the console or shell: Windows PowerShell 5.1 `>` would write UTF-16.
+    if args.md:
+        sys.stdout = open(args.md, "w", encoding="utf-8")
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
     logs = {p.stem: load(p) for p in Path(args.dir).glob("*.log")
             if not p.name.startswith(".") and not p.name.endswith(".rejected.log")}
     labels = sorted(logs, key=lambda l: (ORDER.index(l.split("-")[0]) if l.split("-")[0] in ORDER else 99, l))
     tables = {label: latency_table(logs[label]) for label in labels}
+    global STUDY
+    raw = bool(logs) and all(d.get("raw") for d in logs.values())
+    STUDY = STUDIES["raw" if raw else "json"]
     platforms = {d["device"].get("platform") for d in logs.values()}
     profile_study = platforms in ({"windows"}, {"macos"}, {"ios"})
     platform, renderer = ("macOS", "WKWebView") if platforms == {"macos"} else ("Windows", "WebView2")
@@ -200,8 +244,10 @@ def main():
             print(f'| {label} | {host} | {d["env"]["build"]["arch"]} | {dev["variant"]} | '
                   f'{webview(logs, label)} | {d.get("end")} | {rounds} |')
             continue
-        thermal = f'{dev.get("thermal")} → {dev.get("after", {}).get("thermal")}'
-        print(f'| {label} | {dev.get("model")} | {dev.get("sdk")} | {webview(logs, label)} | {d.get("end")} | {rounds} | {thermal} |')
+        # cutsweep.py logs keep the device under `device`; the original Android scripts wrote it at the top level.
+        info = dev if "model" in dev else dev.get("device", {})
+        thermal = f'{info.get("thermal")} → {dev.get("after", {}).get("thermal")}'
+        print(f'| {label} | {info.get("model")} | {info.get("sdk")} | {webview(logs, label)} | {d.get("end")} | {rounds} | {thermal} |')
 
     webkit = bool(labels) and all(quantized(logs[l]) for l in labels)
     center = mean if webkit else median
@@ -222,15 +268,17 @@ def main():
             routes = [r for r in ROUTES if r in table[(shape, sizes[0])]]
             print(f"\n### `{shape}` · {word} of the per-round {word}s (ms)\n")
             ci_head = " 95% interval |" if webkit else ""
-            print(f"| Size | {' | '.join(routes)} | fetch − direct (paired) |{ci_head} direct < fetch | parse < fetch |")
-            print("|---|" + "---:|" * (len(routes) + 3 + bool(webkit)))
+            parse_head = "" if raw else " parse < fetch |"
+            print(f"| Size | {' | '.join(routes)} | fetch − direct (paired) |{ci_head} direct < fetch |{parse_head}")
+            print("|---|" + "---:|" * (len(routes) + 2 + (not raw) + bool(webkit)))
             for n in sizes:
                 row = table[(shape, n)]
                 d = digits(row)
                 cells = " | ".join(fmt(row[r], d) for r in routes)
                 parse = f'{row["parse<fetch"]}/{row["rounds"]}' if "parse<fetch" in row else "—"
                 ci = f" {span(row, 'fetch-direct')} |" if webkit else ""
-                print(f'| {size_label(n)} | {cells} | {fmt(row["fetch-direct"], d)} |{ci} {row["direct<fetch"]}/{row["rounds"]} | {parse} |')
+                parse = "" if raw else f" {parse} |"
+                print(f'| {size_label(n)} | {cells} | {fmt(row["fetch-direct"], d)} |{ci} {row["direct<fetch"]}/{row["rounds"]} |{parse}')
                 rows_csv.append({"environment": label, "webview": webview(logs, label), "shape": shape, "bytes": n, **row})
 
         if logs[label]["ui"]:
@@ -249,7 +297,7 @@ def main():
 
     main_labels = [l for l in labels if tables[l] and not l.endswith("-parse")]
     print("\n## direct vs fetch in every environment (rounds won, paired fetch − direct in ms)\n")
-    for shape in ["str", "rows"]:
+    for shape in STUDY["shapes"]:
         sizes = sorted({n for l in main_labels for s, n in tables[l] if s == shape})
         print(f"\n### `{shape}`\n")
         print("| Size | " + " | ".join(f"{l} ({webview(logs, l)})" for l in main_labels) + " |")
@@ -264,23 +312,25 @@ def main():
 
     lt_labels = [l for l in labels if logs[l]["lt"]]
     if lt_labels:
+        lt_sizes = sorted({r["n"] for l in lt_labels for r in logs[l]["lt"]})
+        at, top = sizes_text(lt_sizes), size_label(lt_sizes[-1])
         def anim(label):
             return "yes" if logs[label].get("lt_idle", {}).get("cssAnimation") else "no"
 
         if profile_study:
-            print(f"\n## {renderer} per-call blocking at 32 and 64 KiB\n")
+            print(f"\n## {renderer} per-call blocking at {at}\n")
             print(f"Android Looper timing is unavailable on {platform}. The frame and JS measurements cover the WebView renderer.\n")
         else:
-            print("\n## Per-call blocking at 32 and 64 KiB: long tasks, JS thread, frames and Android UI thread\n")
+            print(f"\n## Per-call blocking at {at}: long tasks, JS thread, frames and Android UI thread\n")
         metrics = "and dropped frames (rAF)" if profile_study else "dropped frames (rAF) and longest Android main Looper message"
         print("Per call: largest gap between MessageChannel ticks on the JS thread, JS long tasks "
               f"(PerformanceObserver, >= 50 ms), {metrics}. "
               "With the CSS animation, 12 elements animate `left` and `background-color` on the main thread during the calls.\n")
         print("### Summary\n")
-        print("Long tasks and dropped frames: affected calls / total, over 32 and 64 KiB and both shapes. "
-              f"The JS tick gap is the {word} of the per-call maxima for `rows` at 64 KiB.\n")
+        print(f"Long tasks and dropped frames: affected calls / total, over {at} and both shapes. "
+              f"The JS tick gap is the {word} of the per-call maxima for `rows` at {top}.\n")
         print("| Log | WebView | CSS animation | Long tasks direct | Long tasks fetch | Dropped frames direct | Dropped frames fetch | "
-              f"{word.capitalize()} largest JS tick gap for `rows` at 64 KiB, direct / fetch |")
+              f"{word.capitalize()} largest JS tick gap for `rows` at {top}, direct / fetch |")
         print("|---|---|---|---:|---:|---:|---:|---:|")
         for label in lt_labels:
             rows = logs[label]["lt"]
@@ -294,7 +344,7 @@ def main():
                         cells.append(f"{sum(1 for r in sel if r[key])}/{len(sel)}")
             js = []
             for route in ("direct", "fetch"):
-                sel = [r["jsMaxMs"] for r in rows if r["route"] == route and r["shape"] == "rows" and r["n"] == 65536]
+                sel = [r["jsMaxMs"] for r in rows if r["route"] == route and r["shape"] == "rows" and r["n"] == lt_sizes[-1]]
                 js.append(fmt(center(sel)) if sel else "—")
             print(f"| {label} | {webview(logs, label)} | {anim(label)} | {cells[0]} | {cells[1]} | {cells[2]} | {cells[3]} | {js[0]} / {js[1]} |")
 
@@ -306,7 +356,7 @@ def main():
             rows = logs[label]["lt"]
             gaps = logs[label].get("lt_idle", {}).get("jsMaxMs", [0])
             idle_cell = f"{fmt(center(gaps))} / {fmt(max(gaps))}"
-            for shape in ["str", "rows"]:
+            for shape in STUDY["shapes"]:
                 for n in sorted({r["n"] for r in rows}):
                     for route in ["direct", "fetch"]:
                         sel = [r for r in rows if r["shape"] == shape and r["n"] == n and r["route"] == route]
@@ -324,30 +374,33 @@ def main():
 
     sparse_labels = [l for l in labels if logs[l]["sparse"]]
     if sparse_labels:
-        print(f"\n## Calls spaced 6.5 s apart (`str`, {word} of 6 calls)\n")
+        print(f"\n## Calls spaced 6.5 s apart (`{STUDY['spaced']}`, {word} of 6 calls)\n")
         if not profile_study:
             print("The CORS preflight of the channel fetch is cached for 5 s, so spaced calls pay it again.\n")
         print("| Log | WebView | Size | direct | spaced fetch | back-to-back fetch | extra cost of spaced fetch |")
         print("|---|---|---|---:|---:|---:|---:|")
         for label in sparse_labels:
             for rec in logs[label]["sparse"]:
-                seq = tables[label][("str", rec["n"])]["fetch"]
+                # A follow-up run may space calls at sizes its latency sweep did not measure back-to-back.
+                row = tables[label].get((STUDY["spaced"], rec["n"]))
                 f = center(rec["times"]["fetch"])
+                seq, extra = (fmt(row["fetch"]), fmt(f - row["fetch"])) if row else ("—", "—")
                 print(f'| {label} | {webview(logs, label)} | {size_label(rec["n"])} | {fmt(center(rec["times"]["direct"]))} | '
-                      f'{fmt(f)} | {fmt(seq)} | {fmt(f - seq)} |')
+                      f'{fmt(f)} | {seq} | {extra} |')
 
     print("\n## Candidate cuts by build\n" if profile_study else "\n## Candidate cuts over every environment\n")
-    print("A case is one environment × shape × measured size where `8,192 ≤ n < cut` in bytes. "
+    print(f"A case is one environment × shape × measured size where `{STUDY['base']:,} ≤ n < cut` in bytes. "
           f"Gain is the {word} of the per-round {word}s of the paired differences (fetch − route)"
           + (", and a route is faster only when its 95% interval excludes zero." if webkit else "."))
     if profile_study:
         for label in main_labels:
             print(f"\n## Candidate cuts · {label}")
-            for route in ("direct", "parse"):
+            for route in ("direct",) if raw else ("direct", "parse"):
                 cross_cuts({label: tables[label]}, route)
     else:
         cross_cuts(tables, "direct")
-        cross_cuts(tables, "parse")
+        if not raw:
+            cross_cuts(tables, "parse")
 
     if args.csv:
         keys = sorted({k for r in rows_csv for k in r}, key=lambda k: (k not in ("environment", "webview", "shape", "bytes"), k))
@@ -359,3 +412,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    sys.stdout.flush()
