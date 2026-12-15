@@ -8,7 +8,7 @@ The benchmark ran on an AMD Ryzen 7 4800H, Windows 11 Pro build 26200 x86-64, We
 
 ## Where the raw cut applies on Windows
 
-On Windows an invoke response travels in the body of the `ipc://` request, whatever its size. `MAX_RAW_DIRECT_EXECUTE_THRESHOLD` applies only to raw messages sent through `Channel::send`, so the benchmark measured `Channel` messages. The fs and http plugins return their bytes as invoke responses ([Android study](../android/README.md#what-raw-delivery-carries)), so on Windows the cut does not change them. It affects apps that stream bytes through a `Channel`, as in the `InvokeResponseBody::Raw` example in Tauri's `Channel` documentation.
+On Windows an invoke response travels in the body of the `ipc://` request, whatever its size. `MAX_RAW_DIRECT_EXECUTE_THRESHOLD` applies only to raw messages sent through `Channel::send`, so the benchmark measured `Channel` messages. The fs and http plugins return their bytes as invoke responses ([Android study](../android/README.md#what-raw-delivery-carries)), so on Windows the cut does not change them. It affects apps that stream bytes through a `Channel`, as in the `InvokeResponseBody::Raw` example in Tauri's `Channel` documentation; the [streaming test](#streaming) measures that case.
 
 ## Method and test coverage
 
@@ -87,9 +87,27 @@ A follow-up with the same release binary measured 3,144 calls. The table shows t
 
 With the main-thread CSS animation running at 8, 12 and 16 KiB, all 720 measured calls completed without an observed JS long task (≥50 ms). One direct call out of 360 had a dropped frame, with 16 KiB `rows`; no fetch call did. For 16 KiB `rows` the median largest JS tick gap was 1.2 ms on both routes, against a 6.9 ms idle frame interval. Spaced fetch calls took 6.15 and 6.20 ms at 2 and 8 KiB, against 3.20 and 4.15 ms for direct delivery after the same wait. [Windows follow-up log](compare/win11-4800h-release-compare.log)
 
+## Streaming
+
+A stream sends one payload as consecutive `Channel` messages without waiting for the WebView, like the file read in blocks of Tauri's `Channel` example. Rust sent a 1 MiB `rand` file in 4, 8, 16 or 32 KiB messages, 3 rounds of 5 streams per route and message size, without and with the CSS animation, in both optimized builds (480 streams). The time runs from `invoke` to the last message; every byte was checked. Time for the whole 1 MiB, paired `fetch − direct` and rounds won by direct delivery, without the animation:
+
+| Message size | Debug-opt: direct / fetch | Debug-opt: gain | Release: direct / fetch | Release: gain |
+|---|---:|---:|---:|---:|
+| 4 KiB (256 messages) | 64.8 / 177.2 ms | +112.6 ms · 3/3 | 64.5 / 209.3 ms | +145.5 ms · 3/3 |
+| 8 KiB (128 messages) | 61.2 / 99.3 ms | +35.0 ms · 3/3 | 66.1 / 100.6 ms | +36.5 ms · 3/3 |
+| 16 KiB (64 messages) | 66.8 / 54.5 ms | −11.2 ms · 0/3 | 61.8 / 53.9 ms | −7.8 ms · 0/3 |
+| 32 KiB (32 messages) | 65.8 / 32.9 ms | −30.8 ms · 0/3 | 63.9 / 30.8 ms | −32.2 ms · 0/3 |
+
+- Direct delivery of 1 MiB took 61–70 ms at every message size. Fetch cost 0.8–1.0 ms per message, against 3.2–4.0 ms for a single message, because the fetches of a stream overlap. Streams therefore cross over between 8 and 16 KiB messages.
+- With a 16 KiB cut, 4 and 8 KiB messages use direct delivery, which won every round, and 16 KiB messages keep `fetch`, which won there. Today all of them are fetched, so a stream in 4 KiB messages takes about three times as long.
+- With the CSS animation the gains were +122 / +38 / −9 / −33 ms in debug-opt and +124 / +39 / −10 / −38 ms in release, with the same winners.
+- No stream had a JS long task. In release without the animation, the median of dropped frames per stream under direct delivery / fetch was 3 / 23 with 4 KiB messages, 3 / 9 with 8 KiB, 2 / 4 with 16 KiB and 2 / 1 with 32 KiB.
+
+[Streaming results](stream/analysis.md)
+
 ## Provenance
 
-The harness hashes the app sources as checked out on Windows, with CRLF line endings. All raw-study logs, Windows and Android, have `sources_sha256` `aa483d3b1df9…` and name commit `7dbb3e2` with uncommitted changes, the raw-cut harness changes made after that commit.
+The harness hashes the app sources as checked out on Windows, with CRLF line endings. The latency, UI, profile, follow-up and Android `Channel` logs have `sources_sha256` `aa483d3b1df9…` and name commit `7dbb3e2` with uncommitted changes: the raw-cut harness changes, committed later in `a772b8c`. The streaming logs, Windows and Android, have `2c06973fbca0…` and name `a772b8c` with uncommitted changes: the same harness plus the streaming test.
 
 ## Reproduce
 
@@ -100,9 +118,10 @@ $env:RUSTUP_TOOLCHAIN = '1.95.0-x86_64-pc-windows-msvc'
 py -X utf8 cutsweep.py setup --platform windows
 foreach ($v in 'debug','debug-opt','release') { py -X utf8 cutsweep.py build --platform windows --variant $v --out-dir build/out-rawstudy }
 cd ..
-py -X utf8 raw-results/windows/scripts/run_windows.py --profile --compare
+py -X utf8 raw-results/windows/scripts/run_windows.py --profile --compare --stream
 py -X utf8 harness/analyze.py raw-results/windows/full --csv raw-results/windows/full/summary.csv --md raw-results/windows/full/analysis.md
 py -X utf8 harness/analyze.py raw-results/windows --csv raw-results/windows/summary.csv --md raw-results/windows/analysis.md
+py -X utf8 harness/analyze.py raw-results/windows/stream --md raw-results/windows/stream/analysis.md
 ```
 
-`run_windows.py` runs the full study (`rawfull`, `rawlt` and `rawltanim` in debug-opt and release) into `full/`, and with the flags the profile sweep of the three builds into this folder and the release follow-up into `compare/`. Each run replaces the log of the same name; `--label` (default `win11-4800h`) names the machine. Keep the benchmark window visible and in front during the runs. The follow-up log has no `analysis.md`, as in the JSON study.
+`run_windows.py` runs the full study (`rawfull`, `rawlt` and `rawltanim` in debug-opt and release) into `full/`, and with the flags the profile sweep of the three builds into this folder, the release follow-up into `compare/` and the streaming test into `stream/`. Each run replaces the log of the same name; `--label` (default `win11-4800h`) names the machine. Keep the benchmark window visible and in front during the runs. The follow-up log has no `analysis.md`, as in the JSON study.

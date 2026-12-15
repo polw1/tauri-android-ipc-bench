@@ -152,6 +152,21 @@ fn payload_channel_raw(shape: String, n: usize, seed: u32, channel: Channel<Resp
     channel.send(Response::new(bytes_for(&shape, n, seed)?)).map_err(|e| e.to_string())
 }
 
+/// Streaming: one `total`-byte payload sent as consecutive `chunk`-byte Channel messages, without waiting for
+/// the WebView, like the file read in blocks of Tauri's Channel example. Each message is a separate raw send,
+/// so the raw cut applies to the chunk size. Async, as streaming commands are, so it runs off the main thread.
+#[tauri::command]
+async fn stream_raw(shape: String, total: usize, chunk: usize, seed: u32, channel: Channel<Response>) -> Result<(), String> {
+    if chunk == 0 {
+        return Err("chunk 0".into());
+    }
+    let bytes = bytes_for(&shape, total, seed)?;
+    for part in bytes.chunks(chunk) {
+        channel.send(Response::new(part.to_vec())).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Launch configuration: `key=value` process arguments (desktop, iOS). Android passes intent extras
 /// through the `CutBench` JavaScript interface instead.
 struct Bench {
@@ -271,6 +286,7 @@ pub fn run() {
             payload_raw,
             payload_channel,
             payload_channel_raw,
+            stream_raw,
             bench_config,
             bench_log,
             bench_exit

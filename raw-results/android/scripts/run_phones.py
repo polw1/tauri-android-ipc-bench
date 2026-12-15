@@ -9,6 +9,9 @@ Phases (cutsweep.py PHASES), one log per phone and phase in raw-results/android/
   rawlt      per-call blocking without the CSS animation                                  -> <label>-lt.log
   rawltanim  per-call blocking with the main-thread CSS animation                         -> <label>-ltanim.log
 key=value settings go to every run (for example ltSizes=8192,16384 sizes=8192,16384 for the blocking passes).
+Raw `Channel` messages instead of invoke responses: --out raw-results/android/channel mode=channel.
+Streaming (a 1 MiB file in 4-32 KiB Channel messages), CSS animation off and on:
+  --phases rawstream,rawstreamanim --out raw-results/android/channel   -> <label>-stream.log, <label>-streamanim.log
 
 The phones run one after another, in the order given; start one call per phone to run them in parallel. The
 device serial is replaced by `phone-<label>` in each log. ANDROID_HOME and JAVA_HOME default to the Android
@@ -25,7 +28,7 @@ import sys
 
 STUDY = Path(__file__).resolve().parent.parent
 HARNESS = STUDY.parent.parent / "harness"
-SUFFIX = {"rawfull": "", "rawlt": "-lt", "rawltanim": "-ltanim"}
+SUFFIX = {"rawfull": "", "rawlt": "-lt", "rawltanim": "-ltanim", "rawstream": "-stream", "rawstreamanim": "-streamanim"}
 
 
 def android_env():
@@ -45,6 +48,7 @@ def main():
     parser.add_argument("--phases", default="rawfull,rawlt,rawltanim")
     parser.add_argument("--variant", default="debug-opt")
     parser.add_argument("--out-dir", default="build/out-rawstudy", help="built APK, relative to harness/")
+    parser.add_argument("--out", type=Path, default=STUDY, help="folder for the logs (default: raw-results/android)")
     parser.add_argument("items", nargs="+", help="label=serial, or key=value settings")
     args = parser.parse_args()
     phases = args.phases.split(",")
@@ -66,9 +70,9 @@ def main():
             name = label + SUFFIX[phase]
             subprocess.run([sys.executable, "-X", "utf8", "cutsweep.py", "run", "--platform", "android",
                             "--variant", args.variant, "--out-dir", args.out_dir, "--serial", serial,
-                            "--label", name, "--out", str(STUDY), "--phase", phase, *settings],
+                            "--label", name, "--out", str(args.out.resolve()), "--phase", phase, *settings],
                            cwd=HARNESS, env=android_env(), check=True)
-            log = STUDY / f"{name}.log"
+            log = args.out / f"{name}.log"
             log.write_text(log.read_text(encoding="utf-8").replace(serial, f"phone-{label}"), encoding="utf-8")
 
 

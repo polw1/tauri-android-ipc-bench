@@ -82,7 +82,7 @@ def span(row, key):
 
 
 def load(path):
-    data = {"lat": [], "ui": [], "sparse": [], "routes": [], "lt": []}
+    data = {"lat": [], "ui": [], "sparse": [], "routes": [], "lt": [], "stream": []}
     for line in path.read_text(encoding="utf-8").splitlines():
         tag, _, body = line.partition(" ")
         if not body.startswith("{"):
@@ -100,6 +100,10 @@ def load(path):
             data["lt"].extend(record["rows"])
         elif tag == "LT_IDLE":
             data["lt_idle"] = record
+        elif tag == "STREAM":
+            data["stream"].extend(dict(row, total=record["total"]) for row in record["rows"])
+        elif tag == "STREAM_IDLE":
+            data["stream_idle"] = record
         elif tag == "UI_IDLE":
             data["idle"] = record["frameMs"]
         elif tag == "SPARSE":
@@ -121,8 +125,45 @@ def rename_raw(data):
         rec["times"] = {RAW_NAMES[k]: v for k, v in rec["times"].items()}
     for rec in data["ui"]:
         rec["rows"] = {RAW_NAMES[k]: v for k, v in rec["rows"].items()}
-    for row in data["lt"]:
+    for row in data["lt"] + data["stream"]:
         row["route"] = RAW_NAMES[row["route"]]
+
+
+def stream_section(logs, labels):
+    """Raw streaming: one payload sent as consecutive Channel messages (bench.ts `stream`)."""
+    stream_labels = [l for l in labels if logs[l]["stream"]]
+    if not stream_labels:
+        return
+    total = logs[stream_labels[0]]["stream"][0]["total"]
+    print(f"\n## Streaming: {size_label(total)} sent as consecutive Channel messages\n")
+    print("Rust sends the payload in chunks without waiting; the time runs from `invoke` to the last chunk. Direct "
+          "delivery evaluates every chunk; fetch requests every chunk of 1,024 bytes or more. Time: median of the "
+          "per-round medians, paired fetch − direct and rounds won by direct. Per stream, the median of: dropped "
+          "frames, the longest frame interval and the largest JS tick gap. Long tasks (>= 50 ms): affected streams.\n")
+    print("| Log | CSS animation | Chunk | Chunks | direct ms | fetch ms | fetch − direct | direct faster | "
+          "Dropped frames, direct / fetch | Longest frame ms, direct / fetch | Largest JS tick gap ms, direct / fetch | "
+          "Long tasks, direct / fetch |")
+    print("|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for label in stream_labels:
+        rows = logs[label]["stream"]
+        anim = "yes" if logs[label].get("stream_idle", {}).get("cssAnimation") else "no"
+        for chunk in sorted({r["chunk"] for r in rows}):
+            sel = [r for r in rows if r["chunk"] == chunk]
+            rounds = sorted({r["round"] for r in sel})
+            per_round, diffs, wins = {"direct": [], "fetch": []}, [], 0
+            for rnd in rounds:
+                ms = {route: [r["ms"] for r in sel if r["round"] == rnd and r["route"] == route] for route in per_round}
+                for route in per_round:
+                    per_round[route].append(median(ms[route]))
+                diffs.append(median(f - d for d, f in zip(ms["direct"], ms["fetch"])))
+                wins += median(ms["direct"]) < median(ms["fetch"])
+            pick = lambda route, key: [r[key] for r in sel if r["route"] == route]
+            pair = lambda key, digits=1: " / ".join(fmt(median(pick(route, key)), digits) for route in ("direct", "fetch"))
+            tasks = " / ".join(f'{sum(1 for v in pick(route, "longTasks") if v)}/{len(pick(route, "longTasks"))}'
+                               for route in ("direct", "fetch"))
+            print(f"| {label} | {anim} | {size_label(chunk)} | {-(-total // chunk)} | {fmt(median(per_round['direct']), 1)} | "
+                  f"{fmt(median(per_round['fetch']), 1)} | {fmt(median(diffs), 1)} | {wins}/{len(rounds)} | "
+                  f"{pair('dropped', 0)} | {pair('rafMaxMs')} | {pair('jsMaxMs')} | {tasks} |")
 
 
 def sizes_text(sizes):
@@ -371,6 +412,8 @@ def main():
                         print(f"| {label} | {webview(logs, label)} | {anim(label)} | {idle_cell} | {shape} | {size_label(n)} | {route} | "
                               f"{fmt(center(js))} / {fmt(q(js, .95))} / {fmt(max(js))} | {lt} | {dr}/{len(sel)} | "
                               f"{native} |")
+
+    stream_section(logs, labels)
 
     sparse_labels = [l for l in labels if logs[l]["sparse"]]
     if sparse_labels:

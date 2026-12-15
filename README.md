@@ -33,17 +33,18 @@ A second study did the same for raw bytes, which have their own threshold. See [
 
 ### Raw bytes (`MAX_RAW_DIRECT_EXECUTE_THRESHOLD`, 1 KiB today)
 
-| Platform | WebView | Largest threshold with no losses | Effect of a 16 KiB threshold | Recommendation |
-|---|---|---:|---|---|
-| Android | Android System WebView 158 | 16 KiB | 5.30 ms faster per call (median); worst case still 1.35 ms faster | **16 KiB** |
-| Windows | WebView2 158 | 16 KiB | 1.75 ms faster per call (median); worst case still 1.00 ms faster | **16 KiB** |
-| macOS | WKWebView | not measured | — | **1 KiB (no change)** |
-| iOS | WKWebView | not measured | — | **1 KiB (no change)** |
-| Linux | WebKitGTK | not measured | — | **1 KiB (no change)** |
+| Platform | WebView | Largest threshold with no losses | Effect of a 16 KiB threshold, one message per call | Effect of a 16 KiB threshold, 1 MiB stream in 4 KiB messages | Recommendation |
+|---|---|---:|---|---|---|
+| Android | Android System WebView 158 | 16 KiB | 5.30 ms faster per call (median); worst case still 1.35 ms faster | 1.6–1.9× faster (realme 236 vs 454 ms, Galaxy 894 vs 1,441 ms) | **16 KiB** |
+| Windows | WebView2 158 | 16 KiB | 1.75 ms faster per call (median); worst case still 1.00 ms faster | 3.2× faster (64.5 vs 209 ms) | **16 KiB** |
+| macOS | WKWebView | not measured | — | — | **1 KiB (no change)** |
+| iOS | WKWebView | not measured | — | — | **1 KiB (no change)** |
+| Linux | WebKitGTK | not measured | — | — | **1 KiB (no change)** |
 
-- The thresholds tested are powers of two. 16 KiB had no losses on any device. 32 KiB made some payloads slower on both phones and on Windows.
-- The effect column covers the payloads that a 16 KiB threshold moves to direct delivery, from 1,024 to 16,383 bytes, with pseudo-random bytes and the bytes of a JSON document.
-- Android: two phones, invoke responses, optimized Rust (`opt-level=3`) in a debug APK, as in the JSON study.
+- The thresholds tested are powers of two. 16 KiB had no losses on any device, for single messages or streams. 32 KiB made some single messages slower on both phones and on Windows, and streams in 16 KiB messages 8–232 ms slower, because it would move those messages from fetch to direct delivery.
+- The one-message column covers the payloads that a 16 KiB threshold moves to direct delivery, from 1,024 to 16,383 bytes, with pseudo-random bytes and the bytes of a JSON document.
+- The stream column sends a 1 MiB file as consecutive `Channel` messages. Direct delivery won with 4 KiB messages and won or tied with 8 KiB. From 16 KiB messages fetch was faster, and a 16 KiB threshold keeps fetch there.
+- Android: two phones, invoke responses and `Channel` messages with the same result, optimized Rust (`opt-level=3`) in a debug APK, as in the JSON study.
 - Windows: release profile, `Channel::send` messages, the only raw path the threshold affects there.
 
 ## Recommendation
@@ -84,6 +85,7 @@ const MAX_RAW_DIRECT_EXECUTE_THRESHOLD: usize = 1024;
 - **The content barely matters.** The script grows with the number of bytes, not with what they are, so both contents gave the same threshold, 16 KiB, on both phones and on Windows.
 - **The Galaxy gains the most.** A fetch cost 40–55 ms there and direct delivery of 1 KiB 22.5 ms, so up to 12 KiB direct delivery saved 4–31 ms per call.
 - **No UI cost up to 16 KiB.** With and without the CSS animation, direct delivery at 8–16 KiB caused no long tasks. One direct call out of 2,280 dropped a frame, in the Windows follow-up; fetch calls dropped four on the Galaxy. At 128 KiB direct delivery cost one missed frame per call on the Galaxy, so large responses keep using fetch.
+- **Streams confirm it.** A 1 MiB file sent as consecutive `Channel` messages arrived faster with direct delivery in 4 KiB messages (1.6–3.2× faster), tied or won in 8 KiB messages and was faster with fetch from 16 KiB, where a 16 KiB threshold keeps fetch. In a stream the fetches overlap, so streams cross over between 8 and 16 KiB.
 - **On Windows only `Channel` messages change.** Invoke responses travel in the `ipc://` request there, so the fs and http plugins are not affected. Unoptimized debug builds favored 4 KiB.
 - **macOS, iOS and Linux were not measured for raw bytes.**
 
@@ -96,8 +98,8 @@ const MAX_RAW_DIRECT_EXECUTE_THRESHOLD: usize = 1024;
 | macOS | [macOS study](json-results/macos/README.md) | 71,592 single-call and 35,440 batched samples |
 | iOS | [iPhone study](json-results/ios/README.md) | 71,592 single-call, 35,440 batched and 87,440 memory-run samples |
 | Linux | [Linux study](json-results/linux/README.md) | 71,592 single-call, 35,440 batched and 58,320 memory-run samples |
-| Android, raw bytes | [Android raw study](raw-results/android/README.md) | 15,888 invoke responses |
-| Windows, raw bytes | [Windows raw study](raw-results/windows/README.md) | 15,888 channel messages in the full study, plus 23,304 in the profile and follow-up sweeps |
+| Android, raw bytes | [Android raw study](raw-results/android/README.md) | 15,888 invoke responses, 13,968 channel messages and 480 streams |
+| Windows, raw bytes | [Windows raw study](raw-results/windows/README.md) | 15,888 channel messages in the full study, plus 23,304 in the profile and follow-up sweeps and 480 streams |
 
 Each study has the per-call logs, `analysis.md` reports and CSV files.
 

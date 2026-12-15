@@ -12,7 +12,7 @@ const MAX_RAW_DIRECT_EXECUTE_THRESHOLD: usize = 16384;
 const MAX_RAW_DIRECT_EXECUTE_THRESHOLD: usize = 1024;
 ```
 
-This is the raw-bytes counterpart of the [JSON study](../../json-results/android/README.md), with the same tests and every size scaled by 1,024 / 8,192. The Tauri 2.13.0 harness recorded 15,888 measured calls on the two phones and checked every byte of every response. The sample count excludes warm-ups and route checks.
+This is the raw-bytes counterpart of the [JSON study](../../json-results/android/README.md), with the same tests and every size scaled by 1,024 / 8,192. The Tauri 2.13.0 harness recorded 15,888 measured invoke responses on the two phones, plus 13,968 `Channel` messages and 480 streams, and checked every byte. The sample count excludes warm-ups and route checks.
 
 ## Environments
 
@@ -102,6 +102,28 @@ With 6.5 s between calls, beyond the 5 s CORS preflight cache lifetime, the medi
 
 [Full results](analysis.md)
 
+### Channel messages
+
+The same constant controls raw `Channel` sends on Android. A second latency sweep repeated the test with one `Channel` message per call (`mode=channel`), with the same sizes, contents, frame sweep and spaced calls, 13,968 measured calls. The result matched invoke responses: on both phones and with both contents, eval won every round up to 16 KiB and lost every round at 32 KiB. A 16 KiB cut gave a median gain of 5.15 ms, with the worst case still 1.50 ms faster; a 32 KiB cut made 4 cases slower. [Channel results](channel/analysis.md)
+
+### Streaming
+
+A stream sends one payload as consecutive `Channel` messages without waiting for the WebView, like the file read in blocks of Tauri's `Channel` example. Here Rust sent a 1 MiB `rand` file in 4, 8, 16 or 32 KiB messages, 3 rounds of 5 streams per route and message size, without and with the CSS animation (480 streams). The time runs from `invoke` to the last message; every byte was checked. Time for the whole 1 MiB, paired `fetch − eval` and rounds won by eval, without the animation:
+
+| Message size | realme: eval / fetch | realme: gain | Galaxy A04e: eval / fetch | Galaxy A04e: gain |
+|---|---:|---:|---:|---:|
+| 4 KiB (256 messages) | 236 / 454 ms | +224 ms · 3/3 | 894 / 1,441 ms | +543 ms · 3/3 |
+| 8 KiB (128 messages) | 217 / 219 ms | −1 ms · 3/3 | 718 / 768 ms | +8 ms · 3/3 |
+| 16 KiB (64 messages) | 193 / 114 ms | −81 ms · 0/3 | 631 / 407 ms | −218 ms · 0/3 |
+| 32 KiB (32 messages) | 197 / 62 ms | −135 ms · 0/3 | 596 / 222 ms | −367 ms · 0/3 |
+
+- **Eval cost follows the bytes, fetch cost the number of messages.** Eval of 1 MiB took 193–250 ms on the realme and 590–894 ms on the Galaxy at every message size, while fetch time fell as the messages grew. In a stream the fetches overlap, so each message cost 1.7–2.0 ms on the realme and 5.6–6.9 ms on the Galaxy, against about 6 and 40–55 ms for a single message. Streams therefore cross over between 8 and 16 KiB messages, lower than single messages.
+- **The 16 KiB cut fits streams too.** Below it, 4 KiB messages are much faster with eval and 8 KiB messages tie. From 16 KiB the cut keeps `fetch`, which won there. Today every message of 1 KiB or more is fetched, so a stream in 4 KiB messages takes 1.9× (realme) and 1.6× (Galaxy) the eval time.
+- **With the CSS animation** the gains were +208 / +9 / −77 / −129 ms on the realme and +561 / +31 / −232 / −344 ms on the Galaxy, with the same winners.
+- **Frames:** a 1 MiB stream drops frames on these phones whatever the route. Per stream, the median of dropped frames under eval / fetch was 7 / 19 (realme) and 44 / 70 (Galaxy) with 4 KiB messages, 7 / 7 and 31 / 35 with 8 KiB, and 6 / 2 and 28 / 16 with 16 KiB. JS long tasks appeared in 6 of the 480 streams, 5 under eval and 1 under fetch.
+
+[Streaming results](channel/analysis.md#streaming-1-mib-sent-as-consecutive-channel-messages)
+
 ## Method
 
 - **Harness:** a Tauri 2.13.0 app (Wry 0.58.2, debug APK with Rust `opt-level=3`). The tauri crate is patched to make both cuts adjustable at runtime (an `AtomicUsize` instead of each `const`) and to answer the CORS preflight with the requested header names. See [`harness/tauri-bench.patch`](../../harness/tauri-bench.patch).
@@ -119,7 +141,7 @@ With 6.5 s between calls, beyond the 5 s CORS preflight cache lifetime, the medi
 
 **Limits:**
 - Two phones with the same Android and WebView versions. Older WebViews were not measured.
-- The same constant controls raw `Channel` sends on Android. This benchmark measured invoke responses only, the path of the fs and http plugins.
+- Streams were measured with 4, 8, 16 and 32 KiB messages. On the phones streams cross over between 8 and 16 KiB, so messages of about 12 KiB may be slightly slower through eval.
 - Debuggable builds; the release-mode Kotlin cost is not measured.
 - Sequential calls without concurrent load.
 - Two contents. Bytes with many small values, such as zeros, give a shorter script and were not measured.
@@ -129,8 +151,9 @@ With 6.5 s between calls, beyond the 5 s CORS preflight cache lifetime, the medi
 
 - [`raw-results/android/`](./): one log per run. `<env>.log` is the latency sweep with the frame sweep and spaced calls, `-lt` UI blocking without animation, and `-ltanim` UI blocking with the CSS animation. Each log starts with a `DEVICE` line (model, API, WebView, build fingerprint, thermal status, APK SHA-256, harness commit and source hash) and then one JSON record per line: `ROUTE` checks, `LAT` per-call timings in ms, `UI`, `SPARSE`, `LT`. Device serials were replaced with `phone-realme` / `phone-galaxy`.
 - [`raw-results/android/analysis.md`](analysis.md): every table generated from the logs. [`raw-results/android/summary.csv`](summary.csv): per environment, content and size statistics.
+- [`raw-results/android/channel/`](channel/): the same latency sweep with `Channel` messages (`<env>.log`), and the streaming test without and with the CSS animation (`<env>-stream.log`, `<env>-streamanim.log`, `STREAM` records), with its [`analysis.md`](channel/analysis.md) and [`summary.csv`](channel/summary.csv).
 - [`raw-results/android/scripts/run_phones.py`](scripts/run_phones.py): runs the three phases on each phone and masks the serial.
-- [`harness/`](../../harness/): the app, the tauri patch, `cutsweep.py` (setup, build, run, phases `rawfull`, `rawlt` and `rawltanim`) and `analyze.py`.
+- [`harness/`](../../harness/): the app, the tauri patch, `cutsweep.py` (setup, build, run, phases `rawfull`, `rawlt`, `rawltanim`, `rawstream` and `rawstreamanim`) and `analyze.py`.
 
 ### Reproducing
 
@@ -145,6 +168,10 @@ python3 cutsweep.py build --platform android --variant debug-opt --out-dir build
 cd ..
 python3 raw-results/android/scripts/run_phones.py realme=<realme-serial> galaxy=<galaxy-serial>
 python3 harness/analyze.py raw-results/android --csv raw-results/android/summary.csv --md raw-results/android/analysis.md
+# Channel messages and streaming
+python3 raw-results/android/scripts/run_phones.py --phases rawfull --out raw-results/android/channel realme=<realme-serial> galaxy=<galaxy-serial> mode=channel
+python3 raw-results/android/scripts/run_phones.py --phases rawstream,rawstreamanim --out raw-results/android/channel realme=<realme-serial> galaxy=<galaxy-serial>
+python3 harness/analyze.py raw-results/android/channel --csv raw-results/android/channel/summary.csv --md raw-results/android/channel/analysis.md
 ```
 
 `run_phones.py` runs `rawfull`, `rawlt` and `rawltanim` on each phone and writes `<label>.log`, `<label>-lt.log` and `<label>-ltanim.log` here, replacing the logs of the same label. Use the labels `realme` and `galaxy` to replace the published logs, or other labels to add phones; `analyze.py` reads every log in the folder. The phones run one after another; start one command per phone to run them in parallel. `adb devices` lists the serials.

@@ -71,6 +71,8 @@ RAW_SIZES = "1024,1536,2048,3072,4096,6144,8192,12288,16384,24576,32768,49152,65
 # Per-call blocking: just below the proposed raw cut and at it, as the JSON study did at 32 and 64 KiB.
 RAW_LT_SIZES = "8192,16384"
 RAW_ROUTES = {"rawdirect", "rawfetch"}
+# Chunk sizes of the streaming test: 4 KiB as in Tauri's Channel example, and the powers of two around the cut.
+RAW_STREAM_CHUNKS = "4096,8192,16384,32768"
 ANDROID_LOG = f"/sdcard/Android/data/{PACKAGE}/files/Documents/cutsweep/cutsweep.log"
 IOS_LOG = "Documents/cutsweep/cutsweep.log"
 EXE = ".exe" if os.name == "nt" else ""
@@ -557,6 +559,18 @@ def verify(text, build_record, run_id=None):
             problems.append("missing or mismatched LT baseline")
         elif cfg["ltAnim"] and not idle[0].get("animMoving"):
             problems.append("CSS animation did not move")
+    if cfg.get("stream"):
+        cells = product(range(1, cfg["streamRounds"] + 1), cfg["shapes"], cfg["streamChunks"], cfg["routes"])
+        want_stream = {cell: cfg["streamIters"] for cell in cells if cfg["streamIters"] > 0}
+        got_stream = Counter((r["round"], r["shape"], r["chunk"], r["route"])
+                             for tag, block in records if tag == "STREAM" for r in block["rows"])
+        if got_stream != want_stream:
+            problems.append("incomplete streaming samples")
+        idle = [r for t, r in records if t == "STREAM_IDLE"]
+        if len(idle) != 1 or idle[0].get("cssAnimation") != cfg["ltAnim"]:
+            problems.append("missing or mismatched STREAM baseline")
+        elif cfg["ltAnim"] and not idle[0].get("animMoving"):
+            problems.append("CSS animation did not move")
     return problems
 
 
@@ -866,6 +880,14 @@ PHASES = {
               "shapes": "rand,rows", "sizes": RAW_LT_SIZES, "ltSizes": RAW_LT_SIZES},
     "rawltanim": {"rounds": "0", "ui": "0", "sparse": "0", "lt": "1", "ltAnim": "1", "routes": "rawdirect,rawfetch",
                   "shapes": "rand,rows", "sizes": RAW_LT_SIZES, "ltSizes": RAW_LT_SIZES},
+    # Raw streaming through a Channel: a 1 MiB file (`rand`) sent as consecutive 4, 8, 16 and 32 KiB messages
+    # without waiting, eval (rawdirect) or fetch (rawfetch, Tauri's 1,024-byte cut), CSS animation off and on.
+    "rawstream": {"rounds": "0", "ui": "0", "sparse": "0", "stream": "1", "mode": "channel",
+                  "routes": "rawdirect,rawfetch", "shapes": "rand", "sizes": RAW_STREAM_CHUNKS,
+                  "streamChunks": RAW_STREAM_CHUNKS},
+    "rawstreamanim": {"rounds": "0", "ui": "0", "sparse": "0", "stream": "1", "ltAnim": "1", "mode": "channel",
+                      "routes": "rawdirect,rawfetch", "shapes": "rand", "sizes": RAW_STREAM_CHUNKS,
+                      "streamChunks": RAW_STREAM_CHUNKS},
 }
 
 

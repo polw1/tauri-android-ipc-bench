@@ -25,6 +25,7 @@ fn main() {
             "payload_raw",
             "payload_channel",
             "payload_channel_raw",
+            "stream_raw",
             "bench_config",
             "bench_log",
             "bench_exit",

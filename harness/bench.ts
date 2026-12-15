@@ -99,6 +99,11 @@ const readConfig = () => {
     ltRounds: Number(env.ltRounds ?? 3),
     ltIters: Number(env.ltIters ?? 20),
     ltAnim: env.ltAnim === '1',
+    stream: env.stream === '1',
+    streamTotal: Number(env.streamTotal ?? 1048576),
+    streamChunks: list('streamChunks', '4096,8192,16384,32768').map(Number),
+    streamRounds: Number(env.streamRounds ?? 3),
+    streamIters: Number(env.streamIters ?? 5),
     exit: env.exit === '1',
     timerMs: resolution,
     batch: Number(env.batch ?? (resolution > 0.5 ? 10 : 1)),
@@ -418,6 +423,27 @@ async function uiCost() {
   }
 }
 
+// Main-thread CSS animation: `left` and `background-color` cannot run on the compositor, so every
+// frame needs style, layout and paint on the renderer main thread.
+async function cssAnimation() {
+  const style = document.createElement('style');
+  style.textContent = '@keyframes cutsweep-slide { from { left: 0; background-color: #c33; } to { left: 240px; background-color: #36c; } }' +
+    '.cutsweep-box { position: relative; width: 40px; height: 12px; margin: 2px 0; animation: cutsweep-slide 1s linear infinite alternate; }';
+  document.head.appendChild(style);
+  const stage = document.createElement('div');
+  for (let i = 0; i < 12; i++) {
+    const box = document.createElement('div');
+    box.className = 'cutsweep-box';
+    box.style.animationDelay = (-i / 12) + 's';
+    stage.appendChild(box);
+  }
+  document.body.appendChild(stage);
+  const first = stage.firstElementChild as HTMLElement;
+  const a = getComputedStyle(first).left;
+  await wait(150);
+  return {stage, moving: getComputedStyle(first).left !== a};
+}
+
 // Per-call blocking: JS long tasks (>= 50 ms), longest JS main-thread task measured with a MessageChannel
 // loop, dropped frames (rAF) and longest Android main Looper message.
 async function longTasks() {
@@ -464,28 +490,9 @@ async function longTasks() {
   };
   requestAnimationFrame(loop);
 
-  // Main-thread CSS animation: `left` and `background-color` cannot run on the compositor, so every
-  // frame needs style, layout and paint on the renderer main thread.
   let animMoving: boolean | undefined;
   let stage: HTMLElement | undefined;
-  if (cfg.ltAnim) {
-    const style = document.createElement('style');
-    style.textContent = '@keyframes cutsweep-slide { from { left: 0; background-color: #c33; } to { left: 240px; background-color: #36c; } }' +
-      '.cutsweep-box { position: relative; width: 40px; height: 12px; margin: 2px 0; animation: cutsweep-slide 1s linear infinite alternate; }';
-    document.head.appendChild(style);
-    stage = document.createElement('div');
-    for (let i = 0; i < 12; i++) {
-      const box = document.createElement('div');
-      box.className = 'cutsweep-box';
-      box.style.animationDelay = (-i / 12) + 's';
-      stage.appendChild(box);
-    }
-    document.body.appendChild(stage);
-    const first = stage.firstElementChild as HTMLElement;
-    const a = getComputedStyle(first).left;
-    await wait(150);
-    animMoving = getComputedStyle(first).left !== a;
-  }
+  if (cfg.ltAnim) ({stage, moving: animMoving} = await cssAnimation());
 
   // Idle baseline: the same measurements in 100 ms windows without IPC.
   await wait(500);
@@ -562,6 +569,157 @@ async function longTasks() {
                  cssAnimation: cfg.ltAnim, animMoving});
 }
 
+// Streaming: Rust sends one `streamTotal`-byte payload as consecutive `chunk`-byte Channel messages without
+// waiting (stream_raw). Messages carry their index; the fetch path can deliver them out of order, so they
+// are placed by index. The timer stops when the last chunk arrives.
+function streamCall(shape: Shape, total: number, chunk: number, seed: number): Promise<ArrayBuffer[]> {
+  const T = window.__TAURI_INTERNALS__;
+  const count = Math.ceil(total / chunk);
+  return new Promise((resolve, reject) => {
+    const parts: ArrayBuffer[] = new Array(count);
+    let got = 0;
+    let end = false;
+    const id = T.transformCallback((data: any) => {
+      if (data && data.end) {
+        end = true;
+      } else if (parts[data.index] === undefined) {
+        parts[data.index] = data.message;
+        if (++got === count) resolve(parts);
+      }
+      if (end && got === count) T.unregisterCallback(id);
+    });
+    inFlight = T.invoke('stream_raw', {shape, total, chunk, seed, channel: '__CHANNEL__:' + id}).then(() => undefined, error => {
+      T.unregisterCallback(id);
+      reject(error);
+    });
+  });
+}
+
+// Per stream: time to the last chunk, channel fetches (one per chunk at or above the raw cut, none for
+// rawdirect), largest JS tick gap, longest frame interval, dropped frames, JS long tasks (>= 50 ms) and
+// longest Android main Looper message; optionally with the main-thread CSS animation (ltAnim=1).
+async function stream() {
+  const tasks: {start: number, end: number}[] = [];
+  let observer: PerformanceObserver | undefined;
+  let longtaskSupported = false;
+  try {
+    observer = new PerformanceObserver(list => {
+      for (const e of list.getEntries()) tasks.push({start: e.startTime, end: e.startTime + e.duration});
+    });
+    observer.observe({entryTypes: ['longtask']});
+    longtaskSupported = PerformanceObserver.supportedEntryTypes?.includes('longtask') ?? true;
+  } catch { /* sem suporte */ }
+  // The same MessageChannel tick loop and rAF loop as longTasks().
+  const ticks = new MessageChannel();
+  let ticking = true;
+  let lastTick = performance.now();
+  let lastYield = lastTick;
+  let maxGap = 0;
+  const next = () => { if (ticking) ticks.port2.postMessage(0); };
+  ticks.port1.onmessage = () => {
+    const now = performance.now();
+    if (now - lastTick > maxGap) maxGap = now - lastTick;
+    lastTick = now;
+    if (now - lastYield > 4) {
+      lastYield = now;
+      setTimeout(next, 0);
+    } else {
+      next();
+    }
+  };
+  next();
+  const frames: number[] = [];
+  let running = true;
+  const loop = (t: number) => {
+    frames.push(t);
+    if (frames.length > 8192) frames.splice(0, 4096);
+    if (running) requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+  let animMoving: boolean | undefined;
+  let stage: HTMLElement | undefined;
+  if (cfg.ltAnim) ({stage, moving: animMoving} = await cssAnimation());
+  await wait(500);
+  const idleFrames: number[] = [];
+  for (let i = 1; i < frames.length; i++) idleFrames.push(frames[i] - frames[i - 1]);
+  idleFrames.sort((a, b) => a - b);
+  const frameMs = idleFrames[idleFrames.length >> 1] || 16.7;
+
+  const total = cfg.streamTotal;
+  const windows: {round: number, shape: Shape, chunk: number, route: Route, start: number, end: number,
+                  ms: number, jsMaxMs: number, mainUs: number, rafMaxMs: number, dropped: number}[] = [];
+  B.uiMonitor(true);
+  try {
+    for (let round = 1; round <= cfg.streamRounds; round++) {
+      const cases: {shape: Shape, chunk: number}[] = [];
+      for (const shape of cfg.shapes) for (const chunk of cfg.streamChunks) cases.push({shape, chunk});
+      if (round % 2 === 0) cases.reverse();
+      for (const {shape, chunk} of cases) {
+        for (let i = -1; i < cfg.streamIters; i++) {
+          for (const route of rotate(cfg.routes, i + 1 + round)) {
+            status.textContent = `stream · round ${round} · ${total} B in ${chunk} B chunks · ${route}`;
+            await prepare(route);
+            await frame();
+            const s = seed++;
+            const last = frames[frames.length - 1];
+            const before = fetches;
+            B.uiReset();
+            maxGap = 0;
+            const start = performance.now();
+            const parts = await streamCall(shape, total, chunk, s);
+            const ms = performance.now() - start;
+            const mainUs = B.uiMaxUs();
+            const jsMaxMs = maxGap;
+            const after = await frame();
+            await settle();
+            const used = fetches - before;
+            const expected = route === 'rawfetch' && chunk >= RAW_CUT ? parts.length : 0;
+            if (used !== expected) fail(`stream ${route}/${chunk}: fetches=${used}, expected ${expected}`);
+            const window_ = frames.filter(t => t >= last && t <= after);
+            let rafMaxMs = 0;
+            let dropped = 0;
+            for (let k = 1; k < window_.length; k++) {
+              const gap = window_[k] - window_[k - 1];
+              rafMaxMs = Math.max(rafMaxMs, gap);
+              dropped += Math.max(0, Math.round(gap / frameMs) - 1);
+            }
+            const joined = new Uint8Array(total);
+            let at = 0;
+            for (const part of parts) {
+              if (!(part instanceof ArrayBuffer)) fail(`stream ${route}/${chunk}: chunk is not an ArrayBuffer`);
+              joined.set(new Uint8Array(part), at);
+              at += part.byteLength;
+            }
+            if (at !== total) fail(`stream ${route}/${chunk}: ${at} bytes`);
+            check(joined.buffer, shape, total, s);
+            if (i >= 0) {
+              windows.push({round, shape, chunk, route, start, end: after, ms: round3(ms), jsMaxMs: round3(jsMaxMs),
+                            mainUs, rafMaxMs: round3(rafMaxMs), dropped});
+            }
+          }
+        }
+      }
+    }
+  } finally {
+    B.uiMonitor(false);
+    running = false;
+  }
+  await wait(300);
+  ticking = false;
+  observer?.disconnect();
+  stage?.remove();
+  for (let k = 0; k < windows.length; k += 40) {
+    log('STREAM', {total, rows: windows.slice(k, k + 40).map(w => {
+      const hits = tasks.filter(t => t.end > w.start && t.start < w.end);
+      return {round: w.round, shape: w.shape, chunk: w.chunk, route: w.route, ms: w.ms, jsMaxMs: w.jsMaxMs,
+              mainUs: w.mainUs, rafMaxMs: w.rafMaxMs, dropped: w.dropped, longTasks: hits.length,
+              longTaskMaxMs: round3(hits.reduce((m, t) => Math.max(m, t.end - t.start), 0))};
+    })});
+  }
+  log('STREAM_IDLE', {frameMs: round3(frameMs), longtaskSupported, cssAnimation: cfg.ltAnim, animMoving});
+  await flush();
+}
+
 // Spaced calls: Chromium's preflight cache expires after 5 s without Access-Control-Max-Age.
 // The raw-cut study spaces `rand` bytes instead of JSON strings.
 async function sparse() {
@@ -620,6 +778,7 @@ async function main() {
     log('ENV', {...env, build: profile, run: env.run ?? null, userAgent: navigator.userAgent, cfg, aclRetries: retries});
     await flush();
   }
+  if (cfg.stream && !cfg.routes.every(isRaw)) fail('stream=1 is raw-only: use routes=rawdirect,rawfetch');
   if (cfg.shapes.includes('rand') && !cfg.routes.every(isRaw)) {
     fail('shape rand is raw-only: use routes=rawdirect,rawfetch');
   }
@@ -638,6 +797,7 @@ async function main() {
     await longTasks();
     if (build.os === 'ios') await flush();
   }
+  if (cfg.stream && !skipCommittedBlock()) await stream();
   await prepare('fetch');
   finished = true;
   log('DONE', {calls: seed - 1, samples, run: env.run ?? null});

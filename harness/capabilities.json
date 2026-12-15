@@ -5,7 +5,7 @@
   "remote": { "urls": ["about:*"] },
   "permissions": [
     "allow-set-cut", "allow-set-raw-cut", "allow-set-parse", "allow-payload", "allow-payload-raw",
-    "allow-payload-channel", "allow-payload-channel-raw",
+    "allow-payload-channel", "allow-payload-channel-raw", "allow-stream-raw",
     "allow-bench-config", "allow-bench-log", "allow-bench-exit"
   ]
 }
